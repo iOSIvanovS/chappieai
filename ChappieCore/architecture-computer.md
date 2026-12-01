@@ -53,8 +53,16 @@ to match exactly: the 42-character truncation in `AXText.oneLine`, the trailing-
 `AXTargetResolver.stripTrailingEllipsis`, and `#n` disambiguation. They are not deleted now — they
 still serve the old tools — but nothing new depends on them.
 
-A handle is valid until the next directory of THAT window. It carries the window id it came from,
-so a handle can never silently address an element of another window.
+A handle is tied to the ELEMENT, not to one reading of the tree: the registry keys elements by
+`CFEqual`/`CFHash`, so reading the same window again — with `filter`, or from a `parent` branch —
+hands out the same numbers. `e173` from an earlier answer still means that element. A handle carries
+the window id it came from, so it can never silently address an element of another window.
+
+Reading a window MERGES into its scope instead of replacing it: dropping the earlier entries would
+break every follow-up action the model plans between two replies. An entry whose element has died is
+dropped when someone tries it, and the refusal distinguishes "the element is gone" from "this element
+has no children" — see §2.11. A scope keeps at most 4000 entries; past that, the oldest numbers not
+seen in the latest read go first.
 
 ### 2.3 The tree is a skeleton, not a dump.
 
@@ -134,6 +142,32 @@ Both pairs exist because the screen is where the things that are not a window li
 bar of the frontmost app, a notification banner, the menu a `menu` action just opened. Acting on those
 needs an answer that shows the screen again, not one window.
 
+### 2.8b Identity, not a system id, is what makes a handle stable.
+
+The system does not offer a usable element id. `AXIdentifier` is set by the app's developer, is short
+and meaningful (`"project navigator"`, `"Xcode.WorkspaceWindow"`), and is not an address: it covers a
+quarter of the tree in the best case and repeats on the rest. There is no `AXWindowNumber` at all.
+
+| App | Nodes walked | With `AXIdentifier` | Distinct values | Length |
+|---|---|---|---|---|
+| Xcode | 354 | 94 (26%) | **20** | 5–32 chars |
+| Chrome | 72 | 0 | 0 | — |
+| Finder | 6 | 0 | 0 | — |
+| Chappie (SwiftUI) | 12 | 2 (16%) | 2 | 13 chars |
+
+Identity does work. Two reads of one place return objects the system itself calls equal, so the
+registry key is the element:
+
+| Probe (2026-12-01) | Result |
+|---|---|
+| Two consecutive walks of one unchanged window | **100 of 100** positions `CFEqual` |
+| 80 elements held, then an independent later walk | **79 of 80** still found; the lost one was an untitled radio button in a group that re-laid out |
+| `CFHash` agreement among the found ones | **79 of 79** — the dictionary key is sound |
+| `AXIdentifier` as a fallback label | used where a node has no title, value or description: `splitgroup "Workspace window tab content"` instead of a bare role |
+
+`AXIdentifier` therefore labels and never addresses. The measurement that settled it: 94 Xcode nodes
+carrying an id share just 20 distinct values, so even inside one window it cannot point at one node.
+
 ### 2.9 Measured on this machine, 2026-12-01 (macOS 27.0.1, M4 Air).
 
 | Question | Answer |
@@ -151,6 +185,17 @@ needs an answer that shows the screen again, not one window.
 Two consequences. The skeleton default can be generous, because a real walk is a few hundred nodes and
 a fifth of a second, not thousands and seconds. And a browser window has no usable page directory:
 `computer_window` must say so in words instead of returning a directory that looks complete.
+
+### 2.9b A dead element and an empty one are told apart by the error code.
+
+A held element that has been removed answers `kAXErrorInvalidUIElement` (-25202) immediately; one
+that still exists but cannot answer right now answers `kAXErrorCannotComplete` (-25204). The registry
+maps only the first to "gone" — claiming a control was removed when the app was merely busy would be
+a lie, and the model would stop looking for a branch that is still there.
+
+Measured: a Finder window I opened myself, held, then closed → -25202 on the next read. A closed
+menu's items, by contrast, stay valid proxies (error 0) — a closed menu is not a dead one, which is
+why the walk drops a menu with no frame (§2.9) instead of waiting for it to die.
 
 ### 2.10 A process reads its own accessibility tree on the main thread.
 
@@ -192,6 +237,13 @@ also the handle the capture takes. The AX side is matched to it by (pid, title, 
 **Resolution order** in `computer_window`: `window` (id) → `app` (name, case-insensitive, exact bundle
 id accepted) → the frontmost app.
 
+**A walk stays inside one window.** In this tree a window element is a child of its APPLICATION, and
+Xcode reaches its three project windows through it, so a walk that wandered would print two other
+projects under a header naming one — and drop their controls into the wrong handle scope. The walk
+therefore steps over any `AXWindow` it meets below its own root (`crossWindow: false`); sibling
+windows are listed in the reply by id instead. A sheet, a popover and a drawer belong to their window
+and are still printed.
+
 **When an app has several windows**, the frontmost one is captured AND the full window list is
 printed: id, title, size, on-screen flag, and a marker on the captured one. The model sees something
 immediately and picks another by id if it wants it. No guessing, no silent choice of "the first".
@@ -226,7 +278,7 @@ ToolExecution/
 ├── ComputerUseRunningApps.swift                 [exists] the app list under it, and its wording
 ├── ComputerUseScreenActTool.swift               [new]    computer_screen_act: handle → action → 3 s
 │                                                          → same answer as computer_screen
-├── ComputerUseWindowTool.swift                  [new]    computer_window: window resolution,
+├── ComputerUseWindowTool.swift                  [exists] computer_window: window resolution,
 │                                                          skeleton directory, window list
 ├── ComputerUseWindowActTool.swift               [new]    computer_window_act: handle → action →
 │                                                          3 s → same answer as computer_window
@@ -345,6 +397,11 @@ A handle from `computer_window` is refused here by name, and the refusal says wh
 
 ### 6.3 `computer_window(window?, app?, parent?, filter?, limit?)`
 
+`parent: e17` walks the branch from that element itself, not from the window: the branch cannot be
+cut off by the budget that cut it off before, and the number may come from an answer several reads
+ago (§2.2). `parent: 0` means the whole tree. A number that was never issued, or that belongs to
+another window, is refused by name; one whose element has died is refused as gone, never as empty.
+
 Text: the window header from §3, then the skeleton. Each line:
 
 ```
@@ -411,7 +468,7 @@ working text directory.
 | 2 | capture + window enumeration + `ImageDownscaler` path | **done 2026-12-01, measured outside the app** (§2.9): covered, minimised and junk windows, token cost, `ImageDownscaler.prepare(cgImage:)`. Build green, 22 new tests |
 | 3 | handles + skeleton directory | **done 2026-12-01**, pure tests only: 29 new tests (line columns, action hints, filter keeps ancestors, subtree rebasing, registry scoping, refusals). Build green. A live Xcode walk waits for step 5, when a tool can reach it |
 | 4 | `computer_screen` | **written 2026-12-01**, verified outside the app and by 12 pure tests: the Dock is `AXApplication` → `AXList` of `AXDockItem` (each carrying `AXIsApplicationRunning`), the menu bar is `kAXMenuBarAttribute` of the frontmost app, and a menu that is not open lists its items with an empty 0×0 frame. Live call from the app still owed — the running build predates the tool |
-| 5 | `computer_window` | three Xcode windows, two simulator windows, covered and minimised |
+| 5 | `computer_window` | **written 2026-12-01**, build green, 13 new pure tests (AX window matched by title, display by overlap, header, verdict first, hidden count, siblings). Live call owed: the running build predates the tool |
 | 6 | `computer_screen_act` + `computer_window_act` | press a chevron, press a disabled control, unchanged-picture case |
 | 7 | text input | native field, web-view field |
 | 8 | demolition: mouse off, old nine names gone, `ScreenFrame` gone | build, tests, live run |
@@ -462,6 +519,8 @@ its only remaining producer, and old tools are deleted only after the new ones a
 
 | Date | Change |
 |---|---|
+| 2026-12-01 (8) | **Handles became stable: identity keying, dead vs empty, and a branch walk that cannot be cut off.** The live run of step 5 failed `parent: 180` with "this element was not in this window's directory" and answered a stale number with "this element exposes no children" — the two halves of one design error: handles were re-issued on every read, so a number the model was holding pointed nowhere. The fix is the element itself as the key. Measured first (§2.8b): `AXIdentifier` covers 26% of an Xcode tree and 0% of Chrome's, and its 94 nodes share just 20 values, so it cannot address anything; there is no `AXWindowNumber` attribute at all. `CFEqual`/`CFHash` do work — 100 of 100 positions across two consecutive walks of an unchanged window, and 79 of 80 held elements found by a later independent walk, which is what a dictionary key needs. The registry now merges instead of replacing (4000 entries per scope, oldest unseen dropped first), `AXRead.isAlive` separates `kAXErrorInvalidUIElement` (-25202, gone) from `kAXErrorCannotComplete` (busy, still alive) — measured by opening and closing a Finder window of my own, while a closed menu's items stay valid — and `parent` walks the branch FROM the element, which removes the budget cap that made the branch unreachable, at the cost of losing the ancestor chain above it. An `AXIdentifier` now labels an otherwise anonymous container when no title, value or description exists. Verified: build green, 0 errors, 0 warnings, 1171 tests in 151 suites (8 new), 51 in 6. Not verified: the tool paths from inside the app — the running build predates this; the identity probes ran as separate processes. |
+| 2026-12-01 (7) | **`computer_window` written (step 5).** Resolution is `window` id → `app` → frontmost, and the AX window that belongs to the captured one is matched by title: exact, then a prefix in either direction (documents and web content report suffixed titles such as `Intro — 12/12`), then the first window — because `AXUIElement` has no window number and refusing a window whose title changed would be worse than naming the one it did walk. The display that owns the window is chosen by maximum overlap over `CGGetActiveDisplayList`/`CGDisplayBounds` rather than `NSScreen`, whose frames are flipped while `SCWindow` and AX both use a top-left origin. `parent` deepens the walk (node budget 150 → 420) instead of resolving the element out of the registry, because the branch it names may be exactly what the budget cut off, so a re-walk is the honest way to see it. The own-process branch is inherited from (6): an own window is walked on the main actor under 4 s. Step 5 also produced the first real token measurement of the redesign, from the request log rather than arithmetic: one `computer_screen` answer costs **3252 tokens** and the next one **3413** (6 more menu-bar lines), of which the 1440×932 picture is about 2400 — so my `w×h/750` estimate of 1789 was low by a third, and the picture, not the directory, is what an answer spends. Under the ordinary cache at 93–94% read a step cost 2.66–2.88 RUB against 28.96 for the cold first step. Verified: build green, 0 errors, 0 warnings, 1163 tests in 150 suites (13 new), 51 in 6. Not verified: any live call — the running build predates the tool, so no window has been walked through it. |
 | 2026-12-01 (6) | **Crash in the live run: a process reading its OWN window off the main thread takes the app down.** The first live call after (5) died with `NSInternalInconsistencyException: NSWindow geometry should only be modified on the main thread!`, raised inside `AXUIElementCopyAttributeValue` in the mouse-era walker, which ran in `Task.detached` because the cursor sat over Chappie's own window and `appUnderCursor` returned its own pid. An Objective-C exception is not caught by Swift, so the walk killed the app — and §2.10 as written before today said own windows were safe, because `kAXWindowsAttribute` really does answer off-thread in a probe. The probe was true; the conclusion was not. Fixed at two levels: `axSnapshot` keeps the own tree on the main actor under `walkSeconds(isOwnProcess:)` (4 s against 180 s, since that walk blocks the UI), and `computer_screen` now reports when the own menu bar came back as a root with no items (`ownWalkFailed`) instead of printing a bar with nothing under it. Verified: build green, 0 errors, 0 warnings, 1150 tests in 148 suites (1 new). Not verified: the corrected own read from inside the app — the running build predates the fix. |
 | 2026-12-01 (5) | **`computer_screen` verified live from inside the app; two defects it exposed are fixed.** The first live call printed a menu bar of one line — the bar and none of its items — for Chappie itself, while the same call for Xcode printed all 13, and the Dock printed all 22 in both. Three probes isolated the cause, and it is not the walk: the bar element comes back normally on any thread, but asking it for children answers `kAXErrorFailure` (-25200) off the main thread and 0 on it. So a process cannot read its own menu bar from a background thread, and the failure wears the face of an app with no menus. `walkOwnMenuBar` now takes the self case on the main actor and says so in words when even that yields nothing (§2.10). The second defect was cosmetic and real: the role column padded without a separator, so a role exactly as wide as its column glued itself to the label (`dockitem"Finder"`) and `menubaritem` was cut to `menubari`; the column now pads without truncating and always follows with one space. Verified: build green, 0 errors, 0 warnings, 1149 tests in 147 suites (3 new). Not verified: the fixed self read from inside the app — the running build predates it. |
 | 2026-12-01 (4) | **`computer_screen` landed (step 4).** One picture of a display at 1440 px through `ImageDownscaler` (the same encoder as `view_image`), the Dock's and the frontmost app's menu bar directory under one `.desktop` handle scope, and every running app as `name — bundle — pid — N windows — frontmost`. Three findings from live probes shaped it: the Dock must be walked through its `AXList` child, not its `AXApplication` (otherwise the transparent backdrop is all you reach); a closed menu still lists its items with a 0×0 frame, so a menu with no frame is dropped rather than printed as unpressed-able targets; and `AXIsApplicationRunning` on a Dock item separates "press raises" from "press launches", printed as running/not running. The window list is read as `nil`-able, so "windows unknown" never prints as "0 windows" when Screen Recording is denied. `computer_screen` is the first tool whose picture rides in the ordinary tool result: `screenFrameTools` now pins the `ScreenFrame` detour to the nine mouse-era names, and `imageIntro` stopped claiming a screen picture has `[image N]` markers. Build green, 1141 tests in 147 suites; live call from the app still owed. |

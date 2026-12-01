@@ -8,6 +8,13 @@
 // picture and reads worse, so the model is given the shape of the window plus a way to expand one
 // branch (`parent: e12`) or search it (`filter`).
 //
+// Handles come from the registry by ELEMENT IDENTITY (CFEqual), not by position, so walking the same
+// window again — with a filter, or from a branch — prints the same numbers the model already has.
+//
+// A walk stays inside one window. A window element is a child of its APPLICATION in this tree, and
+// Xcode has three windows, so a walk that wandered would print two other projects as noise under a
+// header naming one. Sibling windows are stepped over; they are listed in the reply by id instead.
+//
 // Three rules keep a walk from becoming a hang:
 //   ON SCREEN ONLY. Every child is visited with a clip rectangle narrowed by its parents; what
 //   falls outside is dropped and counted, never printed as an un-hittable target.
@@ -124,16 +131,27 @@ enum SkeletonRole {
 
 extension ToolExecutionService {
 
-    /// Walks `root` (a window element, or an app element for the desktop) and publishes the handles
-    /// it allocates under `scope`. Call OFF the main actor: every read is a cross-process call.
+    /// Walks `root` (a window element, an element inside it, or the Dock list) and publishes the
+    /// handles it hands out under `scope`. Call OFF the main actor: every read is a cross-process
+    /// call. The own-process exception is the caller's to handle (see ComputerUseWindowTool).
     static func skeleton(root: AXUIElement,
                          scope: HandleScope,
                          clip: CGRect,
                          display: CGRect,
-                         limits: SkeletonLimits = .default) -> SkeletonOutcome {
-        let builder = SkeletonBuilder(scope: scope, clip: clip, display: display, limits: limits)
+                         limits: SkeletonLimits = .default,
+                         crossWindow: Bool = false) -> SkeletonOutcome {
+        let builder = SkeletonBuilder(scope: scope, clip: clip, display: display,
+                                      limits: limits, crossWindow: crossWindow)
         builder.visit(root, depth: 0, clip: clip)
         return builder.outcome
+    }
+
+    /// The element to start a branch walk at, or nil when it is gone. Walking from the element
+    /// itself is what makes `parent` work: the branch cannot be cut off by the budget that cut it
+    /// off before, because the walk no longer starts above it. The clip stays the window's, so a
+    /// descendant's visibility is still judged against the window, not against its ancestors.
+    static func branchRoot(for target: AXUIElement) -> AXUIElement? {
+        AXRead.isAlive(target) ? target : nil
     }
 }
 
@@ -146,13 +164,16 @@ private final class SkeletonBuilder {
     private let scope: HandleScope
     private let display: CGRect
     private let limits: SkeletonLimits
+    private let crossWindow: Bool
     private var budget: Int
     fileprivate var outcome = SkeletonOutcome()
 
-    init(scope: HandleScope, clip: CGRect, display: CGRect, limits: SkeletonLimits) {
+    init(scope: HandleScope, clip: CGRect, display: CGRect, limits: SkeletonLimits,
+         crossWindow: Bool) {
         self.scope = scope
         self.display = display
         self.limits = limits
+        self.crossWindow = crossWindow
         self.budget = limits.nodeBudget
     }
 
@@ -161,6 +182,12 @@ private final class SkeletonBuilder {
         if Date() > limits.deadline { outcome.partial = true; return }
 
         let role = AXRead.string(element, kAXRoleAttribute) ?? ""
+
+        // Another window of the same app is not part of this one. Xcode reaches its project windows
+        // through the application element: walking into them would print two other projects under a
+        // header that names one, and drop their controls into the wrong handle scope.
+        if !crossWindow, depth > 0, role == kAXWindowRole { return }
+
         let structural = SkeletonRole.isStructural(role)
 
         // A menu that is not open still lists its items, all with an empty 0×0 frame (measured on the
@@ -270,7 +297,7 @@ private final class SkeletonBuilder {
                       actions: [String]?, probe: Bool, depth: Int) -> Int? {
         guard budget > 0 else { return nil }
         budget -= 1
-        let handle = HandleRegistry.shared.nextHandle()
+        let handle = HandleRegistry.shared.handle(for: element, in: scope)
 
         var enabled = true
         var declared = actions
@@ -300,10 +327,14 @@ private final class SkeletonBuilder {
         return handle
     }
 
+    /// What the element is called. The developer-set AXIdentifier is the last resort: it is not a
+    /// name anyone wrote for a reader ("NSOutlineViewDisclosureButtonKey"), but on an unlabelled
+    /// container it still says more than a dash, and unlike a title it does not change with state.
     private func label(of element: AXUIElement) -> String {
         AXRead.string(element, kAXTitleAttribute)
             ?? AXRead.string(element, kAXValueAttribute)
             ?? AXRead.string(element, "AXDescription")
+            ?? AXRead.identifier(element)
             ?? ""
     }
 }

@@ -10,7 +10,14 @@
 // A handle belongs to a SCOPE: one window (by its window id) or the whole desktop. Asking for a
 // handle from another scope is refused by name, so a number read in one window can never fire in a
 // different window of the same app — the failure that four open Xcode projects would otherwise make
-// routine. A new directory for a scope replaces that scope's handles; the other scopes keep theirs.
+// routine.
+//
+// A handle is tied to the ELEMENT, not to one reading of the tree. Two reads of the same place return
+// AXUIElements that CFEqual and CFHash alike (measured 2026-12-01 on Xcode, Chrome, Finder and a
+// SwiftUI window), so the registry keys elements by that identity: reading a window again, with a
+// filter or with a `parent`, hands out the same numbers, and e173 stays e173. Entries are merged, not
+// replaced; one whose element has died is dropped when somebody tries it, and the refusal says the
+// element is gone rather than that it is empty.
 //
 // The allocation and scoping rules are pure and tested without a live app. The AXUIElement is only
 // stored, never touched here.
@@ -73,40 +80,83 @@ enum HandleLookup {
     case unknown(highest: Int)
 }
 
+/// An AXUIElement as a dictionary key. CFEqual/CFHash are the system's own notion of "same element",
+/// which survives re-reading the tree; AXIdentifier does not (it is missing on most nodes and
+/// repeats on the rest).
+struct ElementKey: Hashable, @unchecked Sendable {
+    let element: AXUIElement
+
+    func hash(into hasher: inout Hasher) { hasher.combine(CFHash(element)) }
+    static func == (lhs: ElementKey, rhs: ElementKey) -> Bool { CFEqual(lhs.element, rhs.element) }
+}
+
 /// Handles of every scope the model has read. A class behind a lock: the walk runs off the main
 /// actor and the act tool resolves on it.
 final class HandleRegistry: @unchecked Sendable {
 
     static let shared = HandleRegistry()
 
+    /// Most entries one scope keeps. Proxies are cheap, but a long session over a big outline should
+    /// not grow without bound; the oldest numbers not seen in the latest read go first.
+    static let capacityPerScope = 4000
+
     private let lock = NSLock()
     private var entries: [HandleScope: [Int: DirectoryEntry]] = [:]
+    private var indexes: [HandleScope: [ElementKey: Int]] = [:]
     private var order: [HandleScope] = []
-    /// Numbers are monotonic for the life of the process. A handle from an older directory of the
-    /// same window therefore can never accidentally address a different element that reuses its
-    /// number: it simply is not in the current table any more.
+    /// Numbers are monotonic for the life of the process, so a number that was dropped can never be
+    /// reissued to a different element: a stale handle finds nothing instead of the wrong thing.
     private var lastHandle = 0
 
-    /// The next unused handle. Called once per printed line, off the main actor.
+    /// A fresh number, not tied to any element. Kept for tests of the counter itself.
     func nextHandle() -> Int {
         lock.lock(); defer { lock.unlock() }
         lastHandle += 1
         return lastHandle
     }
 
-    /// Replaces the scope's handles. Other scopes are untouched, so reading window B does not
-    /// invalidate what the model learned about window A.
+    /// The handle of `element` in `scope`: the one it already has, or a new number. Called once per
+    /// printed line, off the main actor.
+    func handle(for element: AXUIElement, in scope: HandleScope) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        let key = ElementKey(element: element)
+        if let known = indexes[scope]?[key] { return known }
+        lastHandle += 1
+        indexes[scope, default: [:]][key] = lastHandle
+        return lastHandle
+    }
+
+    /// Merges a read into the scope. Entries from earlier reads stay, so a handle the model learned
+    /// is still good after a narrower read (a filter, one branch); the entries of this read refresh
+    /// the label and state. Other scopes are untouched.
     func publish(_ scope: HandleScope, entries newEntries: [DirectoryEntry]) {
         lock.lock(); defer { lock.unlock() }
-        entries[scope] = Dictionary(uniqueKeysWithValues: newEntries.map { ($0.handle, $0) })
+        var table = entries[scope] ?? [:]
+        for entry in newEntries { table[entry.handle] = entry }
+        if table.count > Self.capacityPerScope {
+            let fresh = Set(newEntries.map(\.handle))
+            let overflow = table.count - Self.capacityPerScope
+            let victims = table.keys.filter { !fresh.contains($0) }.sorted().prefix(overflow)
+            for victim in victims { table[victim] = nil }
+            indexes[scope] = indexes[scope]?.filter { table[$0.value] != nil }
+        }
+        entries[scope] = table
         order.removeAll { $0 == scope }
         order.append(scope)
+    }
+
+    /// Drops one handle whose element no longer exists.
+    func forget(_ handle: Int, in scope: HandleScope) {
+        lock.lock(); defer { lock.unlock() }
+        entries[scope]?[handle] = nil
+        indexes[scope] = indexes[scope]?.filter { $0.value != handle }
     }
 
     /// Forgets a scope — a closed window must not leave live handles behind.
     func invalidate(_ scope: HandleScope) {
         lock.lock(); defer { lock.unlock() }
         entries[scope] = nil
+        indexes[scope] = nil
         order.removeAll { $0 == scope }
     }
 
@@ -135,6 +185,7 @@ final class HandleRegistry: @unchecked Sendable {
     func reset() {
         lock.lock(); defer { lock.unlock() }
         entries = [:]
+        indexes = [:]
         order = []
         lastHandle = 0
     }
@@ -169,12 +220,29 @@ enum HandleRefusal {
             return "No directory has been read for \(scope.label), so \(name) addresses nothing. "
                 + "Call \(scope.owningTool) first, then act on a handle it prints."
         case .unknown(let highest):
-            return "\(name) was not issued in the last directory of \(scope.label) "
-                + "(it printed e1…e\(highest)). Read the directory again with \(scope.owningTool) "
-                + "if the window changed."
+            return "\(name) was never issued for \(scope.label) (the highest number there is "
+                + "e\(highest)), or its element has since gone. Read the directory again with "
+                + "\(scope.owningTool) for the current handles."
         case .otherScope(let owner):
             return "\(name) belongs to \(owner.label), not \(scope.label). Act on it with "
                 + "\(owner.actingTool), or read \(scope.label) with \(scope.owningTool) for its own handles."
         }
+    }
+}
+
+extension HandleRefusal {
+
+    /// An element that was valid when it was read and no longer is. Distinct from "no children":
+    /// the model must not take a vanished branch for an empty one.
+    static func gone(handle: Int) -> String {
+        "\(HandleParser.text(handle)) no longer exists: the element was removed or replaced since it "
+            + "was read (a folder collapsed, a tab changed, a list reloaded). This is not an empty "
+            + "branch. Read the window again for its current handles."
+    }
+
+    /// The element did not answer at all, which is neither alive nor proven gone.
+    static func unreachable(handle: Int) -> String {
+        "\(HandleParser.text(handle)) did not answer: the app is busy or has quit. Try once more; "
+            + "if it keeps failing, read the window again."
     }
 }

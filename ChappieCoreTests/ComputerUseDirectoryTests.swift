@@ -232,8 +232,11 @@ struct HandleRegistryTests {
         #expect(first > 0)
     }
 
-    @Test("A directory replaces the handles of its own scope")
-    func replace() {
+    @Test("A re-read merges: a handle the model is holding still resolves")
+    func merge() {
+        // Handles are keyed by element identity, so a second read of the same window hands out the
+        // same numbers for the elements that are still there. Dropping them would break `parent`
+        // and every follow-up action the model plans between two replies.
         let registry = HandleRegistry()
         registry.publish(.window(12), entries: [entry(1), entry(2)])
         registry.publish(.window(12), entries: [entry(3)])
@@ -243,8 +246,36 @@ struct HandleRegistryTests {
             return
         }
         #expect(found.handle == 3)
-        guard case .unknown = registry.resolve(1, in: .window(12)) else {
-            Issue.record("e1 belonged to the previous directory and must be gone")
+        guard case .found = registry.resolve(1, in: .window(12)) else {
+            Issue.record("e1 was read in this window and must survive a later read")
+            return
+        }
+    }
+
+    @Test("The same element keeps its number across reads; another element gets a new one")
+    func identity() {
+        let registry = HandleRegistry()
+        let first = AXUIElementCreateSystemWide()
+        let second = AXUIElementCreateSystemWide()
+        let a = registry.handle(for: first, in: .window(12))
+        let b = registry.handle(for: second, in: .window(12))
+        #expect(a == b, "two reads of one place are the same element")
+
+        let other = registry.handle(for: AXUIElementCreateApplication(42), in: .window(12))
+        #expect(other != a)
+    }
+
+    @Test("Forgetting a dead element drops only that handle")
+    func forget() {
+        let registry = HandleRegistry()
+        registry.publish(.window(12), entries: [entry(4), entry(5)])
+        registry.forget(4, in: .window(12))
+        guard case .unknown = registry.resolve(4, in: .window(12)) else {
+            Issue.record("a forgotten element must not resolve")
+            return
+        }
+        guard case .found = registry.resolve(5, in: .window(12)) else {
+            Issue.record("forgetting one element dropped its neighbour")
             return
         }
     }
@@ -322,6 +353,29 @@ struct HandleParserTests {
         #expect(wrong.contains("computer_window"))
 
         let unknown = HandleRefusal.message(handle: 9, scope: .window(12), lookup: .unknown(highest: 4))
-        #expect(unknown.contains("e1…e4"))
+        #expect(unknown.contains("e4"))
+        #expect(unknown.contains("never issued"))
+    }
+
+    @Test("A vanished element is not an empty one")
+    func gone() {
+        let text = HandleRefusal.gone(handle: 7)
+        #expect(text.contains("e7"))
+        #expect(text.contains("no longer exists"))
+        #expect(text.contains("not an empty branch"))
+    }
+
+    @Test("Liveness: only the invalid-element error means gone")
+    func liveness() {
+        #expect(AXRead.alive(.success))
+        #expect(!AXRead.alive(.invalidUIElement))
+        // Busy is not gone: the app may answer a moment later.
+        #expect(AXRead.alive(.cannotComplete))
+    }
+
+    @Test("An element with only an AXIdentifier is still named")
+    func identifierLabel() {
+        let text = ComputerUseDirectory.line(for: node(3, "split", "Workspace window tab content"))
+        #expect(text.contains("Workspace window tab content"))
     }
 }

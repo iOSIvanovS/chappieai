@@ -123,6 +123,24 @@ enum AXRead {
         return parts.isEmpty ? "no readable state" : parts.joined(separator: " ")
     }
 
+    /// The developer-set identifier, when the app has one. Stable across rebuilds of the tree and
+    /// short ("project navigator", "Xcode.WorkspaceWindow"), but only 26% of Xcode's nodes carry one
+    /// and the values repeat, so it labels an element and never addresses it.
+    static func identifier(_ element: AXUIElement) -> String? {
+        string(element, kAXIdentifierAttribute)
+    }
+
+    /// Whether the element still exists. A dead proxy answers kAXErrorInvalidUIElement immediately;
+    /// -25204 ("cannot complete") is reported separately because it means busy, not gone — the app
+    /// may well answer a moment later, and claiming a control was removed would be a lie.
+    static func isAlive(_ element: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return alive(AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value))
+    }
+
+    /// The rule behind `isAlive`, pure so the three cases are testable without a dying app.
+    static func alive(_ result: AXError) -> Bool { result != .invalidUIElement }
+
     /// True when `ancestor` is `element` itself or one of its parents, within a few levels.
     static func isSameOrAncestor(_ ancestor: AXUIElement, of element: AXUIElement, levels: Int = 8) -> Bool {
         var current: AXUIElement? = element

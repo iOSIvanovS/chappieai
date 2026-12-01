@@ -12,6 +12,7 @@ extension ToolExecutionService {
     func computerUseTools() -> [AITool] {
         [
             computerScreenTool(),
+            computerWindowTool(),
             computerScreenshotTool(),
             computerMoveTool(),
             computerMoveByTool(),
@@ -162,6 +163,49 @@ extension ToolExecutionService {
                     "monitor": AIToolProperty(
                         type: "integer",
                         description: "Zero-based monitor index. 0 = main display (default)."
+                    )
+                ],
+                required: []
+            )
+        ))
+    }
+
+    private func computerWindowTool() -> AITool {
+        AITool(function: AIFunctionDefinition(
+            name: "computer_window",
+            description: """
+            Look inside one window. Returns a picture of that window and an accessibility directory of \
+            its contents, where each line carries a handle such as e17. The window does not have to be \
+            frontmost or uncovered: it is captured by id, so a window behind others answers too. \
+            Choose the window with window: <id from the list> or app: "<app name>". With neither, the \
+            frontmost app's front window is used. When an app has several windows the answer names the \
+            one it captured and lists its siblings, so you can ask for another by id. \
+            parent: <handle> prints one branch of the tree in more depth; filter: <text> narrows the \
+            directory to matching lines and their ancestors; limit sets how many lines are printed. \
+            Act on the handles with computer_window_act. For the Dock and the menu bar use \
+            computer_screen — they are not inside any window.
+            """,
+            parameters: AIToolParameters(
+                properties: [
+                    "window": AIToolProperty(
+                        type: "integer",
+                        description: "Window id as printed by an earlier answer, e.g. 837. Ask computer_screen to see what is open."
+                    ),
+                    "app": AIToolProperty(
+                        type: "string",
+                        description: "An app name or bundle id, e.g. \"Xcode\" or com.apple.dt.Xcode. Its front window is used."
+                    ),
+                    "parent": AIToolProperty(
+                        type: "integer",
+                        description: "Handle of an element to print as a branch: the element and everything under it. Use it when the default depth cuts a subtree off."
+                    ),
+                    "filter": AIToolProperty(
+                        type: "string",
+                        description: "Keep only directory lines whose role or label contains this text, plus the ancestors that explain where they sit. Case-insensitive."
+                    ),
+                    "limit": AIToolProperty(
+                        type: "integer",
+                        description: "Maximum number of directory lines to print. Default: 200."
                     )
                 ],
                 required: []
