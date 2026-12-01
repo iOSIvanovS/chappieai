@@ -92,11 +92,11 @@ extension AIOrchestrator {
                     tool_call_id: toolCall.id,
                     name: toolName
                 ))
-                if toolName.hasPrefix("computer_") {
-                    // The live screen. It is NOT written into the history: the picture changes on
-                    // every call, and a mutating block inside the history would rewrite the whole
-                    // cached prefix each step. The orchestrator carries it beside the history and
-                    // appends it past the cache breakpoint — see ScreenFrame.
+                if ToolExecutionService.screenFrameTools.contains(toolName) {
+                    // The live screen of a mouse-era tool. It is NOT written into the history: the
+                    // picture changes on every call, and a mutating block inside the history would
+                    // rewrite the whole cached prefix each step. The orchestrator carries it beside
+                    // the history and appends it past the cache breakpoint — see ScreenFrame.
                     latestScreenFrame = withImages.multimodalParts
                 } else {
                     var parts: [AIMultimodalPart] = [.text(Self.imageIntro(toolName: toolName))]
@@ -120,7 +120,9 @@ extension AIOrchestrator {
     /// Pictures of a document sit in the history next to the text that returned them. (The live
     /// screen is not history — ScreenFrame explains why.)
     static func imageIntro(toolName: String) -> String {
-        "Images contained in the document returned by `\(toolName)` (numbered as in its [image N] markers):"
+        // A screen picture is not a document image and has no [image N] markers to match.
+        if toolName.hasPrefix("computer_") { return "Picture returned by `\(toolName)`:" }
+        return "Images contained in the document returned by `\(toolName)` (numbered as in its [image N] markers):"
     }
 
     /// Parses the structured JSON response from send_attachment / write_document.

@@ -11,6 +11,7 @@ extension ToolExecutionService {
 
     func computerUseTools() -> [AITool] {
         [
+            computerScreenTool(),
             computerScreenshotTool(),
             computerMoveTool(),
             computerMoveByTool(),
@@ -21,6 +22,33 @@ extension ToolExecutionService {
             computerElementsTool(),
             computerTargetAXActionTool()
         ]
+    }
+
+    private func computerScreenTool() -> AITool {
+        AITool(function: AIFunctionDefinition(
+            name: "computer_screen",
+            description: """
+            Look at the whole desktop. Returns a picture of one monitor, the number of connected monitors, \
+            every running app with its window count, and an accessibility directory of the Dock and of the \
+            menu bar of the frontmost app. Each directory line has a handle such as e17; handles from this \
+            tool address Dock icons and menu bar items, and are used with computer_screen_act. \
+            Use it to see what is running, to find an app before looking inside it, or to launch an app \
+            from the Dock. No coordinates are involved anywhere.
+            """,
+            parameters: AIToolParameters(
+                properties: [
+                    "monitor": AIToolProperty(
+                        type: "integer",
+                        description: "Zero-based monitor index. 0 = main display (default)."
+                    ),
+                    "app": AIToolProperty(
+                        type: "string",
+                        description: "Whose menu bar to read: an app name or bundle id from the running list, e.g. \"Xcode\". Default: the frontmost app, which is Chappie itself while you work — so name the app whose menus you need."
+                    )
+                ],
+                required: []
+            )
+        ))
     }
 
     private func computerTargetAXActionTool() -> AITool {

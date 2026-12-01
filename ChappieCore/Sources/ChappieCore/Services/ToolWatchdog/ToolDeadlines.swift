@@ -52,6 +52,9 @@ public enum ToolDeadlines {
             return scenarioRun
         case "computer_elements", "computer_target_ax_action":
             return axWalk
+        // The AX-only tools walk a tree or capture a screen: same ceiling, same reason.
+        case "computer_screen", "computer_window", "computer_screen_act", "computer_window_act":
+            return axWalk
         case "git_commit", "git_revert", "git_push":
             return gitSlow
         case "git_status", "git_log", "git_add", "git_reset", "git_checkout":

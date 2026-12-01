@@ -64,6 +64,23 @@ enum SkeletonRole {
 
     static func isStructural(_ role: String) -> Bool { structural.contains(role) }
 
+    /// The one true word about an element's state, or empty. A chevron says expanded/collapsed, a
+    /// Dock icon says whether its app is running (pressing a running one raises it, a stopped one
+    /// launches it), and a menu bar title says it is open — that is the only sign a menu is showing.
+    static func state(of element: AXUIElement, role: String) -> String {
+        switch role {
+        case "AXDisclosureTriangle":
+            return AXRead.expansion(element) ?? ""
+        case "AXDockItem":
+            guard let running = AXRead.bool(element, "AXIsApplicationRunning") else { return "" }
+            return running ? "running" : "not running"
+        case kAXMenuBarItemRole:
+            return AXRead.bool(element, kAXSelectedAttribute) == true ? "open" : ""
+        default:
+            return ""
+        }
+    }
+
     /// Short, stable name for the directory column. Unknown roles lose their "AX" prefix.
     static func short(_ role: String) -> String {
         switch role {
@@ -146,6 +163,12 @@ private final class SkeletonBuilder {
         let role = AXRead.string(element, kAXRoleAttribute) ?? ""
         let structural = SkeletonRole.isStructural(role)
 
+        // A menu that is not open still lists its items, all with an empty 0×0 frame (measured on the
+        // menu bar). Printed, they would look like live targets and every press would miss.
+        if role == kAXMenuRole, AXRead.frame(element) == nil { return }
+        // The Dock's separator is titled with a number ("0.4285714"): noise, and nothing to press.
+        if role == "AXDockItem", AXRead.string(element, kAXSubroleAttribute) == "AXSeparatorDockItem" { return }
+
         // Clip first: an element off the screen cannot be acted on and must not be printed.
         var childClip = clip
         if let box = AXRead.frame(element) {
@@ -173,7 +196,7 @@ private final class SkeletonBuilder {
 
         var nodeHandle: Int?
         if printed {
-            let state = role == "AXDisclosureTriangle" ? (AXRead.expansion(element) ?? "") : ""
+            let state = SkeletonRole.state(of: element, role: role)
             nodeHandle = emit(element, role: role, label: name, state: state,
                               actions: nil, probe: !structural, depth: depth)
         } else {

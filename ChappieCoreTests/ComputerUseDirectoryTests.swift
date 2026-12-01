@@ -48,8 +48,26 @@ struct ComputerUseDirectoryLineTests {
         let one = ComputerUseDirectory.line(for: node(7, "button", "A"))
         let many = ComputerUseDirectory.line(for: node(1234, "button", "A"))
         // The handle column is five characters wide: "e7" arrives with three spaces, "e1234" with none.
+        // The role column that follows is ten wide, so "button" is padded and then a space separates.
         #expect(one.contains("e7   button"))
         #expect(many.contains("e1234button"))
+    }
+
+    @Test("The widest role keeps its full name and a space before the label")
+    func widestRoleIsNotCutOrGlued() {
+        // Seen live: "dockitem" filled its 8-wide column exactly and printed as dockitem"Finder",
+        // and "menubaritem" printed as "menubari". Both read as noise to a model.
+        let dock = ComputerUseDirectory.line(for: node(2, "dockitem", "Finder"))
+        #expect(dock.contains("dockitem   \"Finder\""))
+        let bar = ComputerUseDirectory.line(for: node(3, "menubaritem", "File"))
+        #expect(bar.contains("menubaritem \"File\""), "a role longer than the column is not truncated")
+        #expect(!bar.contains("menubari \""))
+    }
+
+    @Test("A role wider than the column still gets one space")
+    func overlongRole() {
+        let text = ComputerUseDirectory.line(for: node(1, "averyverylongrolename", "x"))
+        #expect(text.contains("averyverylongrolename \"x\""))
     }
 
     @Test("State and cut are printed only when they say something")

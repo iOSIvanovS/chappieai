@@ -62,11 +62,20 @@ enum ComputerUseDirectory {
         return lines.joined(separator: "\n")
     }
 
+    /// Pads to `width`, and never truncates: a role longer than the column keeps its name and simply
+    /// pushes the label right. Losing the tail of a role is worse than a ragged column.
+    static func column(_ text: String, width: Int) -> String {
+        text.count >= width ? text : text.padding(toLength: width, withPad: " ", startingAt: 0)
+    }
+
     /// One line. Columns are fixed so the tree reads as a tree.
     static func line(for node: DirectoryNode) -> String {
         let indent = String(repeating: "  ", count: min(max(node.depth, 0), depthLimit))
-        var line = indent + HandleParser.text(node.handle).padding(toLength: 5, withPad: " ", startingAt: 0)
-        line += node.role.padding(toLength: 8, withPad: " ", startingAt: 0)
+        var line = indent + column(HandleParser.text(node.handle), width: 5)
+        // One space after the column, always: the padding alone glued role to label whenever the
+        // role was exactly as wide as the column ("dockitem"Finder"). The widest role must not be
+        // cut either — "menubaritem" became "menubari", which is not a role anyone can recognise.
+        line += column(node.role, width: 10) + " "
         let label = AXText.oneLine(node.label, limit: labelLimit)
         line += label.isEmpty ? "-" : "\"\(label)\""
         if !node.state.isEmpty { line += "  " + node.state }

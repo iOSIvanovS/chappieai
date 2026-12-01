@@ -22,6 +22,9 @@ extension ToolExecutionService {
 
     func executeComputerUseTool(name: String, argsData: Data) async throws -> String {
         switch name {
+        // The AX-only redesign (§architecture-computer.md). The nine mouse-era names below stay wired
+        // until step 8 removes them; the new pair answers for the whole desktop.
+        case "computer_screen":     return await Self.computerScreen(argsData: argsData)
         case "computer_screenshot": return await captureScreenshot(argsData: argsData)
         case "computer_move_to":    return await performMoveTo(argsData: argsData)
         case "computer_move_by":    return await performMoveBy(argsData: argsData)

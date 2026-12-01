@@ -18,7 +18,10 @@ extension ToolPolicy {
     /// run_terminal and run_ssh are listed first so they survive provider-side tool-list truncation
     /// (RouterAI was observed dropping tools beyond position ~22).
     public static let dangerOrder: [String] = [
-        // Computer Use — first to survive provider tool-list truncation alongside terminal
+        // Computer Use — first to survive provider tool-list truncation alongside terminal.
+        // The AX-only tools lead: they are what the model should reach for first. Each new one is
+        // listed here only when it is classified in the policy table, or the completeness test fails.
+        "computer_screen",
         "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll", "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action",
         // Arbitrary commands — promoted to front to survive provider tool-list truncation
         "run_terminal", "run_ssh",

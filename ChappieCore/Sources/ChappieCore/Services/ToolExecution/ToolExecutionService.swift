@@ -204,9 +204,20 @@ public actor ToolExecutionService {
     /// numbered screenshot is not one image: the element list is the half the model reasons about,
     /// and it has to reach the model as a tool result, not only baked into the pixels.
     public static let textAndImageTools: Set<String> = documentImageTools.union([
+        "computer_screen",
         "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
         "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action"
     ])
+
+    /// Mouse-era screen tools, whose picture is carried BESIDE the history (ScreenFrame) instead of
+    /// inside it, because their frame changes on every call and would rewrite the cached prefix.
+    /// The AX-only tools are deliberately absent: their pictures are small enough to ride in the
+    /// ordinary tool result, next to the text that explains them, and to be cached with it.
+    /// Step 8 of the redesign deletes this set together with the ScreenFrame path.
+    public static let screenFrameTools: Set<String> = [
+        "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
+        "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action"
+    ]
 
     // MARK: - Tool execution dispatcher
 
@@ -299,7 +310,8 @@ public actor ToolExecutionService {
                  "git_log", "git_reset", "git_revert", "git_checkout":
                 return try await executeGitTool(name: name, argsData: argsData)
 
-            case "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
+            case "computer_screen",
+                 "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
                  "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action":
                 return try await executeComputerUseTool(name: name, argsData: argsData)
 

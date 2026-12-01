@@ -152,6 +152,33 @@ Two consequences. The skeleton default can be generous, because a real walk is a
 a fifth of a second, not thousands and seconds. And a browser window has no usable page directory:
 `computer_window` must say so in words instead of returning a directory that looks complete.
 
+### 2.10 A process reads its own accessibility tree on the main thread.
+
+Measured 2026-12-01, three ways. `kAXMenuBarAttribute` of one's own pid returns the bar element on
+any thread, but `AXChildren` on that bar answers `kAXErrorFailure` (-25200) from a background thread
+and the items themselves on the main thread: 3 of 3 on a minimal AppKit app, repeated on Chappie,
+while another app's bar answers on both threads (13 items). The failure wears the face of an app
+with no menus — no error reaches the caller, only a bar with nothing under it.
+
+Consequence: `walkDesktop` stays off the main actor, because every other root is another process and
+a busy app answers slowly, and the self case alone is handed to `walkOwnMenuBar` through
+`MainActor.run`. A self bar that still comes back empty is described in words
+(`emptyOwnMenuNote`) rather than printed as an empty menu.
+
+Own **windows** are affected too, and worse. `kAXWindowsAttribute` and the window's children do
+answer off the main thread — 5 children measured on a minimal app — so a probe passes and looks
+conclusive. But a walk keeps reading past the probe, and the attributes deep in the window reach
+AppKit's own accessibility implementation, which raises
+`NSInternalInconsistencyException: NSWindow geometry should only be modified on the main thread!`.
+It is an Objective-C exception: no Swift `do/catch` sees it and the app dies. Measured 2026-12-01,
+the first live run with the cursor over Chappie's own window. The probe was true and the conclusion
+drawn from it was wrong, which is the shape of most of the mistakes in this file.
+
+**The rule is about the process, not the attribute:** every root belonging to `getpid()` is walked
+on the main actor, every other root off it. `computer_window` inherits it — an own window is walked
+on the main thread under a short deadline (`walkSeconds(isOwnProcess:)`, 4 s against 180 s),
+because that walk blocks the UI it is describing.
+
 ## 3. Several windows in one app
 
 Three Xcode project windows and four simulator windows in one Device Hub belong to a single process
@@ -194,8 +221,9 @@ ToolExecution/
 │   └── ToolDefinitions+ComputerUseTools.swift   [exists] descriptions of the four tools
 ├── ComputerUseExecution.swift                   [exists] dispatch, permission checks, keyboard
 │                                                          fallback for text input
-├── ComputerUseScreenTool.swift                  [new]    computer_screen: monitor picture, Dock
+├── ComputerUseScreenTool.swift                  [exists] computer_screen: monitor picture, Dock
 │                                                          and menu bar directory, running apps
+├── ComputerUseRunningApps.swift                 [exists] the app list under it, and its wording
 ├── ComputerUseScreenActTool.swift               [new]    computer_screen_act: handle → action → 3 s
 │                                                          → same answer as computer_screen
 ├── ComputerUseWindowTool.swift                  [new]    computer_window: window resolution,
@@ -284,10 +312,18 @@ graph TD
 
 ## 6. Contracts
 
-### 6.1 `computer_screen(monitor = 0)`
+### 6.1 `computer_screen(monitor = 0, app?)`
 
 Text: monitor index and count (already the existing mechanic — `NSScreen.screens`), the Dock's AX
 directory with handles, and every running app as `name — bundle id — pid — N windows — frontmost?`.
+
+`app` names the application whose menu bar is read, and it is not a convenience: the frontmost app
+is Chappie itself for as long as the model is working, so without it the menu bar section would
+always describe Chappie. Measured 2026-12-01: `kAXMenuBarAttribute` of any running app answers
+whether or not it is frontmost (Xcode's bar read fine while Chappie was in front), so the argument
+is a matter of naming the app, not of raising it. A name that matches nothing is refused with the
+list of names to choose from — never a silent fallback to the frontmost app, because a reply about
+the wrong app reads exactly like a fact.
 
 The Dock is walked as an ordinary application (`com.apple.dock`). Note that
 `appUnderCursor` deliberately rejects the Dock for hit-testing — its transparent backdrop answers for
@@ -374,7 +410,7 @@ working text directory.
 | 1 | this file | review — accepted 2026-12-01 |
 | 2 | capture + window enumeration + `ImageDownscaler` path | **done 2026-12-01, measured outside the app** (§2.9): covered, minimised and junk windows, token cost, `ImageDownscaler.prepare(cgImage:)`. Build green, 22 new tests |
 | 3 | handles + skeleton directory | **done 2026-12-01**, pure tests only: 29 new tests (line columns, action hints, filter keeps ancestors, subtree rebasing, registry scoping, refusals). Build green. A live Xcode walk waits for step 5, when a tool can reach it |
-| 4 | `computer_screen` | live call, Dock and menu bar walk |
+| 4 | `computer_screen` | **written 2026-12-01**, verified outside the app and by 12 pure tests: the Dock is `AXApplication` → `AXList` of `AXDockItem` (each carrying `AXIsApplicationRunning`), the menu bar is `kAXMenuBarAttribute` of the frontmost app, and a menu that is not open lists its items with an empty 0×0 frame. Live call from the app still owed — the running build predates the tool |
 | 5 | `computer_window` | three Xcode windows, two simulator windows, covered and minimised |
 | 6 | `computer_screen_act` + `computer_window_act` | press a chevron, press a disabled control, unchanged-picture case |
 | 7 | text input | native field, web-view field |
@@ -406,8 +442,19 @@ its only remaining producer, and old tools are deleted only after the new ones a
 - **Does the picture show an open menu?** A menu is a separate window, so `computer_window`'s capture
   of the app window probably will not. Mitigation is already in the design — menus are printed as
   text — but whether the `menu` action's answer needs the screen picture instead is unverified.
-- **Where the Dock's AX tree starts.** The Dock's windows include the full-screen transparent
-  backdrop; walking it as an application must reach the item list, not the backdrop.
+- ~~**Where the Dock's AX tree starts.**~~ Answered 2026-12-01: the Dock is an `AXApplication`
+  laid out at 0×0 whose only child is an `AXList` holding one `AXDockItem` per icon. Walking the
+  application element instead of that list reaches the transparent backdrop, so `computer_screen`
+  takes the `AXList` when it exists. Each `AXDockItem` declares `AXPress`, `AXShowMenu`,
+  `AXShowExpose` and carries `AXIsApplicationRunning`, which is printed as running/not running: the
+  two need opposite advice, since a press raises a running app and launches a stopped one.
+- ~~**Does a closed menu leak its items?**~~ Answered 2026-12-01: yes, and it is a trap. A menu that
+  was never opened still lists every item, each with position `0,1107` and size `0×0` — they pass a
+  frame check because a zero size reads as "no frame", not as "off screen". The discriminator is the
+  menu's own frame: `0,1107 0×0` closed, `111,35 155×69` open (measured on «Файл»). So the walk
+  drops an `AXMenu` with no frame, and an open menu is recognised by the menubar item's
+  `AXSelected=1`, printed as `open`. `AXPress` on a menubar item opens it and `AXCancel` on the bar
+  closes it — both measured, which is what step 6 needs.
 
 ---
 
@@ -415,5 +462,9 @@ its only remaining producer, and old tools are deleted only after the new ones a
 
 | Date | Change |
 |---|---|
-| 2026-12-01 (3) | **Handles and the skeleton directory landed (step 3).** `ComputerUseHandles` issues `e1…eN` from a monotonic counter, so a handle from an older directory can never address a new element that reuses its number; entries are tagged with their scope, and asking for a desktop handle in a window is refused with the name of the tool that owns it (§2.2). `ComputerUseSkeleton` walks one subtree under a node budget, a depth cap, a deadline and the same clip rule as before, collapses outline rows into `row` + `twist`, and reports children the budget refused as `(+N)` on the container whose handle expands them. `ComputerUseDirectory` renders the lines with no coordinates and narrows by `filter` (ancestors kept) and `parent` (subtree rebased to its own root). Verified by 29 pure tests; no live walk yet, because no tool calls the walk until step 5. | instead of three: the screen pair (`computer_screen`, `computer_screen_act`) and the window pair (`computer_window`, `computer_window_act`). The screen is where the things that are not windows live — Dock, menu bar, open menu, banners — and acting on those must answer with the screen again. Renamed from `computer_overview`/`computer_app`: "window" is the honest word, since an app is not a target when it owns four windows. Both acting tools share one implementation. Step 2 measured and landed on the same day (§2.9): covered **and minimised** windows capture real content, junk 1710×34 strips must be filtered, a blank capture is possible and silent, 1440 px costs ~2260 tokens against ~4360 at 2000 px, an Xcode walk is ~400 nodes in ~200 ms, and Chromium exposes no page tree at all. `ImageDownscaler` gained a decoded-image entry point so a capture never becomes a file. |
+| 2026-12-01 (6) | **Crash in the live run: a process reading its OWN window off the main thread takes the app down.** The first live call after (5) died with `NSInternalInconsistencyException: NSWindow geometry should only be modified on the main thread!`, raised inside `AXUIElementCopyAttributeValue` in the mouse-era walker, which ran in `Task.detached` because the cursor sat over Chappie's own window and `appUnderCursor` returned its own pid. An Objective-C exception is not caught by Swift, so the walk killed the app — and §2.10 as written before today said own windows were safe, because `kAXWindowsAttribute` really does answer off-thread in a probe. The probe was true; the conclusion was not. Fixed at two levels: `axSnapshot` keeps the own tree on the main actor under `walkSeconds(isOwnProcess:)` (4 s against 180 s, since that walk blocks the UI), and `computer_screen` now reports when the own menu bar came back as a root with no items (`ownWalkFailed`) instead of printing a bar with nothing under it. Verified: build green, 0 errors, 0 warnings, 1150 tests in 148 suites (1 new). Not verified: the corrected own read from inside the app — the running build predates the fix. |
+| 2026-12-01 (5) | **`computer_screen` verified live from inside the app; two defects it exposed are fixed.** The first live call printed a menu bar of one line — the bar and none of its items — for Chappie itself, while the same call for Xcode printed all 13, and the Dock printed all 22 in both. Three probes isolated the cause, and it is not the walk: the bar element comes back normally on any thread, but asking it for children answers `kAXErrorFailure` (-25200) off the main thread and 0 on it. So a process cannot read its own menu bar from a background thread, and the failure wears the face of an app with no menus. `walkOwnMenuBar` now takes the self case on the main actor and says so in words when even that yields nothing (§2.10). The second defect was cosmetic and real: the role column padded without a separator, so a role exactly as wide as its column glued itself to the label (`dockitem"Finder"`) and `menubaritem` was cut to `menubari`; the column now pads without truncating and always follows with one space. Verified: build green, 0 errors, 0 warnings, 1149 tests in 147 suites (3 new). Not verified: the fixed self read from inside the app — the running build predates it. |
+| 2026-12-01 (4) | **`computer_screen` landed (step 4).** One picture of a display at 1440 px through `ImageDownscaler` (the same encoder as `view_image`), the Dock's and the frontmost app's menu bar directory under one `.desktop` handle scope, and every running app as `name — bundle — pid — N windows — frontmost`. Three findings from live probes shaped it: the Dock must be walked through its `AXList` child, not its `AXApplication` (otherwise the transparent backdrop is all you reach); a closed menu still lists its items with a 0×0 frame, so a menu with no frame is dropped rather than printed as unpressed-able targets; and `AXIsApplicationRunning` on a Dock item separates "press raises" from "press launches", printed as running/not running. The window list is read as `nil`-able, so "windows unknown" never prints as "0 windows" when Screen Recording is denied. `computer_screen` is the first tool whose picture rides in the ordinary tool result: `screenFrameTools` now pins the `ScreenFrame` detour to the nine mouse-era names, and `imageIntro` stopped claiming a screen picture has `[image N]` markers. Build green, 1141 tests in 147 suites; live call from the app still owed. |
+| 2026-12-01 (3) | **Handles and the skeleton directory landed (step 3).** `ComputerUseHandles` issues `e1…eN` from a monotonic counter, so a handle from an older directory can never address a new element that reuses its number; entries are tagged with their scope, and asking for a desktop handle in a window is refused with the name of the tool that owns it (§2.2). `ComputerUseSkeleton` walks one subtree under a node budget, a depth cap, a deadline and the same clip rule as before, collapses outline rows into `row` + `twist`, and reports children the budget refused as `(+N)` on the container whose handle expands them. `ComputerUseDirectory` renders the lines with no coordinates and narrows by `filter` (ancestors kept) and `parent` (subtree rebased to its own root). Verified by 29 pure tests; no live walk yet, because no tool calls the walk until step 5.
+| 2026-12-01 (2) | **Four tools instead of three:** the screen pair (`computer_screen`, `computer_screen_act`) and the window pair (`computer_window`, `computer_window_act`). The screen is where the things that are not windows live — Dock, menu bar, open menu, banners — and acting on those must answer with the screen again. Renamed from `computer_overview`/`computer_app`: "window" is the honest word, since an app is not a target when it owns four windows. Both acting tools share one implementation. Step 2 measured and landed on the same day (§2.9): covered **and minimised** windows capture real content, junk 1710×34 strips must be filtered, a blank capture is possible and silent, 1440 px costs ~2260 tokens against ~4360 at 2000 px, an Xcode walk is ~400 nodes in ~200 ms, and Chromium exposes no page tree at all. `ImageDownscaler` gained a decoded-image entry point so a capture never becomes a file. |
 | 2026-12-01 | Computer Use goes AX-only, on the user's conclusion from six days of real use: aiming by mouse is unreliable in principle (§2.1). Three tools replace nine: `computer_overview`, `computer_app`, `computer_act`. Elements are addressed by handle `e17` instead of `role:name`, which retires exact-label matching and its three workarounds (§2.2). The directory becomes a skeleton with `parent`/`filter`/`limit` (§2.3) and loses coordinates (§2.4). Pictures move onto `ImageDownscaler` and into the ordinary tool-result cache, which lets `ScreenFrame` be deleted one step later (§2.5, §2.6). Multi-window apps are first-class: a window id from `SCShareableContent` is the address, the whole window list is printed when an app has several, and every reply names its window (§3). Text input documented as the one place AX is incomplete (§7). Not yet verified: capture of a covered and a minimised window, real token cost of a compressed capture, walk cost on Xcode and Safari. |

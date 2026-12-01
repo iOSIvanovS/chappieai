@@ -64,9 +64,19 @@ extension ToolExecutionService {
 
         // AX is a cross-process conversation: reading 120 elements means 120 round trips. Off the
         // main actor, or the whole UI stops answering while the walk runs.
-        let walk = await Task.detached(priority: .userInitiated) {
-            Self.walk(pid: pid, displayBounds: displayBounds)
-        }.value
+        // The exception to that: this process's OWN tree. Reading it from a background thread reaches
+        // AppKit accessibility code that touches NSWindow geometry and raises "should only be modified
+        // on the main thread" — a crash, measured 2026-12-01 with the cursor over Chappie's window.
+        // So the own walk stays on the main actor, with a short deadline because it blocks the UI.
+        let seconds = walkSeconds(isOwnProcess: pid == getpid())
+        let walk: WalkResult
+        if pid == getpid() {
+            walk = Self.walk(pid: pid, displayBounds: displayBounds, seconds: seconds)
+        } else {
+            walk = await Task.detached(priority: .userInitiated) {
+                Self.walk(pid: pid, displayBounds: displayBounds, seconds: seconds)
+            }.value
+        }
 
         var elements = walk.elements
         for index in elements.indices { elements[index].id = index + 1 }
@@ -112,7 +122,13 @@ extension ToolExecutionService {
         let partial: Bool
     }
 
-    private static func walk(pid: pid_t, displayBounds: CGRect) -> WalkResult {
+    /// How long a walk may run. Another app's tree is off the main actor and may take minutes on a
+    /// huge page; the own-process walk blocks the main thread, so it gets seconds, not minutes.
+    static func walkSeconds(isOwnProcess: Bool) -> TimeInterval {
+        isOwnProcess ? 4 : 180
+    }
+
+    private static func walk(pid: pid_t, displayBounds: CGRect, seconds: TimeInterval) -> WalkResult {
         let app = AXUIElementCreateApplication(pid)
         AXRead.limitMessaging(of: app)
         let window = AXRead.element(app, kAXFocusedWindowAttribute)
@@ -121,7 +137,7 @@ extension ToolExecutionService {
         let clip = AXVisibility.visibleArea(window: windowBox, display: displayBounds)
 
         let collector = AXCollector(display: displayBounds,
-                                    deadline: Date().addingTimeInterval(180))
+                                    deadline: Date().addingTimeInterval(seconds))
         var budget = 4000
         collector.visit(window ?? app, clip: clip, depth: 0, budget: &budget)
 
