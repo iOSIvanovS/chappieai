@@ -63,6 +63,14 @@ enum AXVisibility {
             y: MonitorMapping.unit((point.y - display.minY) / max(display.height, 1))
         )
     }
+
+    /// Whether any part of `box` is on screen. The skeleton needs the answer without a coordinate:
+    /// an element that is off the clip cannot be acted on, so it must not be printed at all.
+    /// A box with no overlap at all yields false; `narrow` already turns that into `.zero`.
+    static func isVisible(_ box: CGRect, clip: CGRect, display: CGRect) -> Bool {
+        let shown = narrow(narrow(display, to: box), to: clip)
+        return shown.width > 0 && shown.height > 0
+    }
 }
 
 // MARK: - Action names

@@ -204,12 +204,16 @@ ToolExecution/
 │                                                          3 s → same answer as computer_window
 ├── ComputerUseWindows.swift                     [exists] SCShareableContent enumeration, window
 │                                                          descriptor, junk filter, picking a window
-├── ComputerUseHandles.swift                     [new]    e1..eN registry, scope-tagged (display or
-│                                                          window)
+├── ComputerUseHandles.swift                     [exists] e1..eN registry, scope-tagged (display or
+│                                                          window), monotonic numbers, refusals
 ├── ComputerUseCapture.swift                     [exists] SCK capture of a display or a window,
 │                                                          blank detection
-├── ComputerUseDirectory.swift                   [new]    skeleton formatting: indentation,
-│                                                          handles, roles, labels, state notes
+├── ComputerUseDirectory.swift                   [exists] skeleton formatting: indentation,
+│                                                          handles, roles, labels, state notes,
+│                                                          filter and subtree narrowing
+├── ComputerUseSkeleton.swift                    [exists] the walk that builds a skeleton: node
+│                                                          and depth budgets, deadline, clipping,
+│                                                          outline rows collapsed to row + twist
 ├── ComputerUseActVerdict.swift                  [new]    one action path shared by both acting
 │                                                          tools: state before/after, picture hash
 ├── ComputerUseAXWalker.swift                    [exists] walks one AX window under budgets
@@ -369,7 +373,7 @@ working text directory.
 |---|---|---|
 | 1 | this file | review — accepted 2026-12-01 |
 | 2 | capture + window enumeration + `ImageDownscaler` path | **done 2026-12-01, measured outside the app** (§2.9): covered, minimised and junk windows, token cost, `ImageDownscaler.prepare(cgImage:)`. Build green, 22 new tests |
-| 3 | handles + skeleton directory | pure tests, live Xcode |
+| 3 | handles + skeleton directory | **done 2026-12-01**, pure tests only: 29 new tests (line columns, action hints, filter keeps ancestors, subtree rebasing, registry scoping, refusals). Build green. A live Xcode walk waits for step 5, when a tool can reach it |
 | 4 | `computer_screen` | live call, Dock and menu bar walk |
 | 5 | `computer_window` | three Xcode windows, two simulator windows, covered and minimised |
 | 6 | `computer_screen_act` + `computer_window_act` | press a chevron, press a disabled control, unchanged-picture case |
@@ -411,5 +415,5 @@ its only remaining producer, and old tools are deleted only after the new ones a
 
 | Date | Change |
 |---|---|
-| 2026-12-01 (2) | **Four tools in two scopes** instead of three: the screen pair (`computer_screen`, `computer_screen_act`) and the window pair (`computer_window`, `computer_window_act`). The screen is where the things that are not windows live — Dock, menu bar, open menu, banners — and acting on those must answer with the screen again. Renamed from `computer_overview`/`computer_app`: "window" is the honest word, since an app is not a target when it owns four windows. Both acting tools share one implementation. Step 2 measured and landed on the same day (§2.9): covered **and minimised** windows capture real content, junk 1710×34 strips must be filtered, a blank capture is possible and silent, 1440 px costs ~2260 tokens against ~4360 at 2000 px, an Xcode walk is ~400 nodes in ~200 ms, and Chromium exposes no page tree at all. `ImageDownscaler` gained a decoded-image entry point so a capture never becomes a file. |
+| 2026-12-01 (3) | **Handles and the skeleton directory landed (step 3).** `ComputerUseHandles` issues `e1…eN` from a monotonic counter, so a handle from an older directory can never address a new element that reuses its number; entries are tagged with their scope, and asking for a desktop handle in a window is refused with the name of the tool that owns it (§2.2). `ComputerUseSkeleton` walks one subtree under a node budget, a depth cap, a deadline and the same clip rule as before, collapses outline rows into `row` + `twist`, and reports children the budget refused as `(+N)` on the container whose handle expands them. `ComputerUseDirectory` renders the lines with no coordinates and narrows by `filter` (ancestors kept) and `parent` (subtree rebased to its own root). Verified by 29 pure tests; no live walk yet, because no tool calls the walk until step 5. | instead of three: the screen pair (`computer_screen`, `computer_screen_act`) and the window pair (`computer_window`, `computer_window_act`). The screen is where the things that are not windows live — Dock, menu bar, open menu, banners — and acting on those must answer with the screen again. Renamed from `computer_overview`/`computer_app`: "window" is the honest word, since an app is not a target when it owns four windows. Both acting tools share one implementation. Step 2 measured and landed on the same day (§2.9): covered **and minimised** windows capture real content, junk 1710×34 strips must be filtered, a blank capture is possible and silent, 1440 px costs ~2260 tokens against ~4360 at 2000 px, an Xcode walk is ~400 nodes in ~200 ms, and Chromium exposes no page tree at all. `ImageDownscaler` gained a decoded-image entry point so a capture never becomes a file. |
 | 2026-12-01 | Computer Use goes AX-only, on the user's conclusion from six days of real use: aiming by mouse is unreliable in principle (§2.1). Three tools replace nine: `computer_overview`, `computer_app`, `computer_act`. Elements are addressed by handle `e17` instead of `role:name`, which retires exact-label matching and its three workarounds (§2.2). The directory becomes a skeleton with `parent`/`filter`/`limit` (§2.3) and loses coordinates (§2.4). Pictures move onto `ImageDownscaler` and into the ordinary tool-result cache, which lets `ScreenFrame` be deleted one step later (§2.5, §2.6). Multi-window apps are first-class: a window id from `SCShareableContent` is the address, the whole window list is printed when an app has several, and every reply names its window (§3). Text input documented as the one place AX is incomplete (§7). Not yet verified: capture of a covered and a minimised window, real token cost of a compressed capture, walk cost on Xcode and Safari. |
