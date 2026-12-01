@@ -185,6 +185,7 @@ ChappieCore/
             ├── ToolExecutionService.swift           # Dispatches tool calls from AIOrchestrator
             ├── FileTools.swift                      # File tool implementations
             ├── GitToolExecution.swift               # Git tool execution
+            ├── (computer use: the AX-only redesign of this whole family is specified in architecture-computer.md — target tools, handles, multi-window rules, migration steps. The entries below describe the CURRENT mouse-based code and are replaced step by step)
             ├── ComputerUseExecution.swift           # computer_screenshot / _move_to / _move_by / _click / _scroll / _type entry points, CGEvent synthesis, Accessibility check. The model moves a REAL cursor and clicks where it is: no pending aim, no stored point
             ├── ComputerUseScreenshot.swift          # MonitorMapping (the single place FRACTIONS of the monitor ↔ CGEvent points are converted, plus `unit`/`format`; long side capped at 1440), captureWithCursor (SCScreenshotManager, showsCursor = true, so the system draws the true cursor shape; CGDisplayCreateImage fallback has no cursor), renderPicture (downscale only), buildOverviewResult (text: monitor, count, cursor tip as fractions, picture and screen size as INFO only)
             ├── ComputerUseOverview.swift            # computer_screenshot: captures the monitor with the real cursor and answers through buildOverviewResult. No grid, no drawing

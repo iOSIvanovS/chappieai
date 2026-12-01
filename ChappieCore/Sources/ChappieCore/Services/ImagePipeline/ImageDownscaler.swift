@@ -62,6 +62,21 @@ public enum ImageDownscaler {
         return Output(data: jpeg, mimeType: jpegMimeType, reencoded: true)
     }
 
+    /// Prepares an already-decoded image — a screen capture, which never exists as a file.
+    ///
+    /// `longSide` may be lower than `maxLongSide`: providers bill roughly `width × height / 750`, so a
+    /// full-screen window capture at 2000 px costs ~4400 tokens and at 1440 px ~2260 (measured), while
+    /// a UI picture buys nothing above 1440. Passing 2000 keeps the file path's behaviour.
+    public static func prepare(_ image: CGImage, longSide: Int = maxLongSide) -> Output? {
+        guard let jpeg = encodeJpeg(image, longSide: longSide) else { return nil }
+        return Output(data: jpeg, mimeType: jpegMimeType, reencoded: true)
+    }
+
+    /// Data URI of a decoded image; see `prepare(_:longSide:)`.
+    public static func dataURI(for image: CGImage, longSide: Int = maxLongSide) -> String? {
+        prepare(image, longSide: longSide).map(uri)
+    }
+
     /// `data:<mime>;base64,<...>` for image bytes, or nil when they cannot be prepared.
     public static func dataURI(for data: Data, mimeType: String) -> String? {
         prepare(data, mimeType: mimeType).map(uri)
@@ -118,8 +133,8 @@ public enum ImageDownscaler {
         return ImageInfo(width: width, height: height, orientation: orientation)
     }
 
-    /// Thumbnail at `min(longSide, maxLongSide)` (never upscaled, EXIF rotation applied), flattened on
-    /// white because JPEG has no alpha, then encoded. For an animated GIF only the first frame is used.
+    /// Thumbnail at `min(longSide, maxLongSide)` (never upscaled, EXIF rotation applied), then the
+    /// shared scaling step. For an animated GIF only the first frame is used.
     private static func encodeJpeg(from source: CGImageSource, longSide: Int) -> Data? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -127,18 +142,32 @@ public enum ImageDownscaler {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: min(longSide, maxLongSide)
         ]
-        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let space = CGColorSpace(name: CGColorSpace.sRGB),
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return encodeJpeg(thumb, longSide: longSide)
+    }
+
+    /// Scales a decoded image down to `min(longSide, maxLongSide)` (never upscaled), flattens it on
+    /// white because JPEG has no alpha, and encodes.
+    private static func encodeJpeg(_ image: CGImage, longSide: Int) -> Data? {
+        let cap = min(longSide, maxLongSide)
+        let longest = max(image.width, image.height)
+        let scale = longest > cap ? Double(cap) / Double(longest) : 1
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(
-                data: nil, width: thumb.width, height: thumb.height,
+                data: nil, width: width, height: height,
                 bitsPerComponent: 8, bytesPerRow: 0, space: space,
                 bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
               ) else { return nil }
 
-        let rect = CGRect(x: 0, y: 0, width: thumb.width, height: thumb.height)
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
         context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
         context.fill(rect)
-        context.draw(thumb, in: rect)
+        context.interpolationQuality = .high
+        context.draw(image, in: rect)
         guard let flat = context.makeImage() else { return nil }
 
         let out = NSMutableData()
