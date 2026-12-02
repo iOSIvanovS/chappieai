@@ -218,15 +218,49 @@ public actor AIOrchestrator {
                 threadId: currentThreadId
             )
 
-            let streamResult = try await streamWithRetry(
-                systemPrompt: systemPrompt,
-                sessionHistory: sessionHistory,
-                tools: tools,
-                screenFrame: latestScreenFrame,
-                config: config,
-                onToken: onToken,
-                onRetry: onRetry
-            )
+            // Nothing is degraded until the provider actually refuses the body as too large: the
+            // pictures in the history are what the model is working with. On the refusal the
+            // history itself is made smaller (PayloadRecovery), so every later step of this turn
+            // sends the small version instead of paying for the same refusal again.
+            var streamResult: AIStreamResult? = nil
+            var recoveryLevel = 0
+            while streamResult == nil {
+                do {
+                    streamResult = try await streamWithRetry(
+                        systemPrompt: systemPrompt,
+                        sessionHistory: sessionHistory,
+                        tools: tools,
+                        screenFrame: latestScreenFrame,
+                        config: config,
+                        onToken: onToken,
+                        onRetry: onRetry
+                    )
+                } catch {
+                    guard PayloadRecovery.isTooLarge(error),
+                          recoveryLevel < PayloadRecovery.maxLevel else { throw error }
+                    recoveryLevel += 1
+                    let recovery = PayloadRecovery.shrink(sessionHistory, level: recoveryLevel)
+                    guard recovery.changed else { throw error }
+
+                    sessionHistory = recovery.history
+                    // The prefix changed underneath the cache: the mark must describe the request
+                    // that is about to go out, not the one that was refused.
+                    windowState.setSentPrefix(
+                        PrefixFingerprint.make(tools: tools, system: systemPrompt, messages: sessionHistory),
+                        threadId: currentThreadId
+                    )
+                    print("[AIOrchestrator] Request too large — level \(recoveryLevel): \(recovery.summary)"
+                          + " | history \(sessionHistory.count) msgs")
+                    onRetry?(RetryStatus(
+                        reason: .payloadTooLarge,
+                        attempt: recoveryLevel,
+                        maxAttempts: PayloadRecovery.maxLevel,
+                        secondsRemaining: 0
+                    ))
+                }
+            }
+            guard let streamResult else { throw ChappieError.unknown("Empty model response") }
+            if recoveryLevel > 0 { onRetry?(nil) }
 
             if let cost = streamResult.cost {
                 totalCost += cost

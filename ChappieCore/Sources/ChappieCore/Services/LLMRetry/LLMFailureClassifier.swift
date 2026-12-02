@@ -15,6 +15,9 @@ public enum RetryReason: Sendable, Equatable {
     case network
     case timeout
     case stall
+    /// The provider refused the body as too large; the history is being shrunk before the resend.
+    /// Not a failure answer from the model — see PayloadRecovery.
+    case payloadTooLarge
 }
 
 // MARK: - LLMFailure

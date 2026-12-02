@@ -224,6 +224,38 @@ on the main actor, every other root off it. `computer_window` inherits it — an
 on the main thread under a short deadline (`walkSeconds(isOwnProcess:)`, 4 s against 180 s),
 because that walk blocks the UI it is describing.
 
+### 2.11 A refused body is shrunk and re-sent — nothing is capped in advance.
+
+Measured 2026-12-02: a turn of ten `computer_*` calls died with
+`Provider error: Request Entity Too Large / FUNCTION_PAYLOAD_TOO_LARGE` — a gateway limit on the
+request body (4.5 MB at Vercel, quoted by the user), reached long before any token limit.
+
+What fills the body is pictures, not text. A 1440 px capture costs about 2400 tokens (§2.9) and
+300–500 KB of base64 in the body; a directory of 150 lines is 6–8 KB. Ten captures are the entire
+limit; a hundred directories would not be.
+
+**Decision: react, do not prepare.** A preventive cap would throw away pictures that still fit on
+every turn to protect against a limit most turns never reach. The first attempt is therefore sent
+untouched, and `PayloadRecovery` acts only on the refusal — three levels, cheapest first:
+
+1. every picture but the newest two becomes a one-line note naming the tool that returned it;
+2. the text of tool results older than the newest three is shortened to head and tail;
+3. the oldest complete tool exchanges are replaced by one note.
+
+Two rules make it safe. **The shrink is kept**, not applied to one request: a degraded copy inside
+the request alone would meet the same refusal on the next step and pay for a cache rewrite each
+time, so the orchestrator replaces its own `sessionHistory` and re-sets the sent-prefix fingerprint.
+**Pairing survives every level**: a `tool` result is dropped only together with the `assistant`
+message that called it, and the picture message a tool result brings along belongs to the same
+exchange — a provider rejects an orphaned result as readily as an oversized body.
+
+The level that found nothing to remove stops the retry instead of re-sending an identical request.
+The user sees it in the action bar as `retry.reason.payload_too_large`, so a shrink is never silent.
+
+Not solved here: the degradation lives for one turn only. The saved thread keeps its pictures, so
+the next turn is refused again and shrunk again. The real answer is the one already written in §2.6
+— pictures out of the history and into the request tail — and this is the safety net until then.
+
 ## 3. Several windows in one app
 
 Three Xcode project windows and four simulator windows in one Device Hub belong to a single process
@@ -307,6 +339,20 @@ ToolExecution/
 ├── ComputerUseOverview.swift                    [goes]   old whole-monitor screenshot
 └── ComputerUseScreenshot.swift                  [goes]   MonitorMapping + old capture
 ```
+
+Outside `ToolExecution/`, one file belongs to this design because computer use is what makes the
+request heavy:
+
+```
+Services/ImagePipeline/
+├── ImageDownscaler.swift                        [exists] THE encoder (§2.5)
+├── ImageValve.swift                             [exists] preventive cap, 40 pictures
+├── ScreenFrame.swift                            [goes]   mouse-era tail, deleted in step 8
+└── PayloadRecovery.swift                        [exists] reactive shrink after a 413 (§2.11)
+```
+
+`AIOrchestrator.swift` carries the recovery loop around `streamWithRetry`; `RetryReason` gained
+`.payloadTooLarge` so the shrink shows in the action bar.
 
 Tests: flat in `ChappieCoreTests/`, following the project convention (there is no subfolder; the flat
 pile of `ComputerUse*Tests.swift` files is the existing layout) — `ComputerUseWindowsTests` [exists],
@@ -469,6 +515,7 @@ working text directory.
 | 3 | handles + skeleton directory | **done 2026-12-01**, pure tests only: 29 new tests (line columns, action hints, filter keeps ancestors, subtree rebasing, registry scoping, refusals). Build green. A live Xcode walk waits for step 5, when a tool can reach it |
 | 4 | `computer_screen` | **written 2026-12-01**, verified outside the app and by 12 pure tests: the Dock is `AXApplication` → `AXList` of `AXDockItem` (each carrying `AXIsApplicationRunning`), the menu bar is `kAXMenuBarAttribute` of the frontmost app, and a menu that is not open lists its items with an empty 0×0 frame. Live call from the app still owed — the running build predates the tool |
 | 5 | `computer_window` | **written 2026-12-01**, build green, 13 new pure tests (AX window matched by title, display by overlap, header, verdict first, hidden count, siblings). Live call owed: the running build predates the tool |
+| 5b | payload recovery (§2.11) | **done 2026-12-02**, 16 pure tests: refusal shapes, picture drop keeps the newest two and names the source, head+tail shortening, whole exchanges dropped with pairing intact, a ladder that ends at two pictures. Live: the next long computer-use turn that used to die at 413 |
 | 6 | `computer_screen_act` + `computer_window_act` | press a chevron, press a disabled control, unchanged-picture case |
 | 7 | text input | native field, web-view field |
 | 8 | demolition: mouse off, old nine names gone, `ScreenFrame` gone | build, tests, live run |
@@ -519,6 +566,7 @@ its only remaining producer, and old tools are deleted only after the new ones a
 
 | Date | Change |
 |---|---|
+| 2026-12-02 (9) | **A refused body is shrunk and re-sent (§2.11).** A live turn of ten `computer_*` calls died with `FUNCTION_PAYLOAD_TOO_LARGE`: the gateway refused the request body (4.5 MB), not the token count. The body is filled by pictures — ~2400 tokens and 300–500 KB each, against 6–8 KB for a 150-line directory — so ten captures are the whole limit. Chosen on the user's proposal: react to the refusal instead of capping in advance, because a preventive cap would throw away pictures that still fit on every turn. `PayloadRecovery` shrinks in three levels (oldest pictures → long old tool results → oldest whole exchanges) and the orchestrator **keeps** the shrunk history rather than applying it to one request, re-sets the sent-prefix fingerprint, and stops after a level that removed nothing instead of resending an identical body. Pairing is preserved at every level: a result goes only with its call, and a picture message goes with the exchange that produced it. `RetryReason.payloadTooLarge` shows the shrink in the action bar, 10 locales. Verified: build green, 0 errors, 0 warnings, 1187 tests in 155 suites (16 new), 51 in 6. Not verified: recovery from inside a real turn — the running build predates it. |
 | 2026-12-01 (8) | **Handles became stable: identity keying, dead vs empty, and a branch walk that cannot be cut off.** The live run of step 5 failed `parent: 180` with "this element was not in this window's directory" and answered a stale number with "this element exposes no children" — the two halves of one design error: handles were re-issued on every read, so a number the model was holding pointed nowhere. The fix is the element itself as the key. Measured first (§2.8b): `AXIdentifier` covers 26% of an Xcode tree and 0% of Chrome's, and its 94 nodes share just 20 values, so it cannot address anything; there is no `AXWindowNumber` attribute at all. `CFEqual`/`CFHash` do work — 100 of 100 positions across two consecutive walks of an unchanged window, and 79 of 80 held elements found by a later independent walk, which is what a dictionary key needs. The registry now merges instead of replacing (4000 entries per scope, oldest unseen dropped first), `AXRead.isAlive` separates `kAXErrorInvalidUIElement` (-25202, gone) from `kAXErrorCannotComplete` (busy, still alive) — measured by opening and closing a Finder window of my own, while a closed menu's items stay valid — and `parent` walks the branch FROM the element, which removes the budget cap that made the branch unreachable, at the cost of losing the ancestor chain above it. An `AXIdentifier` now labels an otherwise anonymous container when no title, value or description exists. Verified: build green, 0 errors, 0 warnings, 1171 tests in 151 suites (8 new), 51 in 6. Not verified: the tool paths from inside the app — the running build predates this; the identity probes ran as separate processes. |
 | 2026-12-01 (7) | **`computer_window` written (step 5).** Resolution is `window` id → `app` → frontmost, and the AX window that belongs to the captured one is matched by title: exact, then a prefix in either direction (documents and web content report suffixed titles such as `Intro — 12/12`), then the first window — because `AXUIElement` has no window number and refusing a window whose title changed would be worse than naming the one it did walk. The display that owns the window is chosen by maximum overlap over `CGGetActiveDisplayList`/`CGDisplayBounds` rather than `NSScreen`, whose frames are flipped while `SCWindow` and AX both use a top-left origin. `parent` deepens the walk (node budget 150 → 420) instead of resolving the element out of the registry, because the branch it names may be exactly what the budget cut off, so a re-walk is the honest way to see it. The own-process branch is inherited from (6): an own window is walked on the main actor under 4 s. Step 5 also produced the first real token measurement of the redesign, from the request log rather than arithmetic: one `computer_screen` answer costs **3252 tokens** and the next one **3413** (6 more menu-bar lines), of which the 1440×932 picture is about 2400 — so my `w×h/750` estimate of 1789 was low by a third, and the picture, not the directory, is what an answer spends. Under the ordinary cache at 93–94% read a step cost 2.66–2.88 RUB against 28.96 for the cold first step. Verified: build green, 0 errors, 0 warnings, 1163 tests in 150 suites (13 new), 51 in 6. Not verified: any live call — the running build predates the tool, so no window has been walked through it. |
 | 2026-12-01 (6) | **Crash in the live run: a process reading its OWN window off the main thread takes the app down.** The first live call after (5) died with `NSInternalInconsistencyException: NSWindow geometry should only be modified on the main thread!`, raised inside `AXUIElementCopyAttributeValue` in the mouse-era walker, which ran in `Task.detached` because the cursor sat over Chappie's own window and `appUnderCursor` returned its own pid. An Objective-C exception is not caught by Swift, so the walk killed the app — and §2.10 as written before today said own windows were safe, because `kAXWindowsAttribute` really does answer off-thread in a probe. The probe was true; the conclusion was not. Fixed at two levels: `axSnapshot` keeps the own tree on the main actor under `walkSeconds(isOwnProcess:)` (4 s against 180 s, since that walk blocks the UI), and `computer_screen` now reports when the own menu bar came back as a root with no items (`ownWalkFailed`) instead of printing a bar with nothing under it. Verified: build green, 0 errors, 0 warnings, 1150 tests in 148 suites (1 new). Not verified: the corrected own read from inside the app — the running build predates the fix. |

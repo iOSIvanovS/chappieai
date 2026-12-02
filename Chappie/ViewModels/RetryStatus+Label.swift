@@ -21,6 +21,8 @@ extension RetryStatus {
             head = String(localized: "retry.reason.timeout")
         case .stall:
             head = String(localized: "retry.reason.stall")
+        case .payloadTooLarge:
+            head = String(localized: "retry.reason.payload_too_large")
         }
 
         if secondsRemaining > 0 {
