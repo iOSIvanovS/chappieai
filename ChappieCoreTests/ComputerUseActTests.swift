@@ -160,6 +160,70 @@ struct ActVerdictTests {
     }
 }
 
+@Suite("Act: enabled state the app does not report")
+struct EnabledUnknownTests {
+
+    private func node(known: Bool, enabled: Bool = true, actions: [String]? = ["AXPress"]) -> DirectoryNode {
+        DirectoryNode(handle: 1, role: "button", label: "step over", state: "", actions: actions,
+                      enabled: enabled, enabledKnown: known, depth: 0)
+    }
+
+    @Test("a control that never reported AXEnabled is marked, not presented as enabled")
+    func marked() {
+        #expect(ComputerUseDirectory.actionHint(node(known: false)) == "[press] enabled?")
+    }
+
+    @Test("a control that reported it prints the plain hint")
+    func plain() {
+        #expect(ComputerUseDirectory.actionHint(node(known: true)) == "[press]")
+    }
+
+    @Test("a reported false still wins over everything")
+    func reportedFalse() {
+        #expect(ComputerUseDirectory.actionHint(node(known: true, enabled: false)) == "disabled")
+    }
+
+    @Test("an element with no actions stays no-actions, unmarked")
+    func noActions() {
+        #expect(ComputerUseDirectory.actionHint(node(known: false, actions: [])) == "no-actions")
+    }
+
+    @Test("the guidance explains the marker")
+    func guidanceExplains() {
+        #expect(ComputerUseDirectory.guidance.contains("enabled?"))
+    }
+
+    @Test("an unchanged press on an unreported control says it may have been greyed out")
+    func verdictAdmitsDoubt() {
+        let text = ActVerdict.sentence(.ax("AXPress"), handle: 3, label: "button \"step over\"",
+                                       before: "no readable state", after: "no readable state",
+                                       enabledKnown: false)
+        #expect(text.contains("does not report whether the control is enabled"))
+        #expect(!text.contains("mouse"))
+    }
+
+    @Test("the same press on a control that reports its state keeps the general wording")
+    func verdictKnown() {
+        let text = ActVerdict.sentence(.ax("AXPress"), handle: 3, label: "button",
+                                       before: "enabled=true", after: "enabled=true", enabledKnown: true)
+        #expect(!text.contains("does not report whether"))
+    }
+
+    @Test("a menu opening is never blamed on the missing flag")
+    func menuNotBlamed() {
+        let text = ActVerdict.sentence(.ax("AXShowMenu"), handle: 3, label: "button",
+                                       before: "x", after: "x", enabledKnown: false)
+        #expect(text.contains("Opening a menu"))
+    }
+
+    @Test("only controls are flagged for a missing AXEnabled")
+    func roles() {
+        #expect(SkeletonRole.reportsEnabled("AXButton"))
+        #expect(!SkeletonRole.reportsEnabled("AXRow"))
+        #expect(!SkeletonRole.reportsEnabled("AXDockItem"))
+    }
+}
+
 @Suite("Act: handles")
 struct ActHandleTests {
 

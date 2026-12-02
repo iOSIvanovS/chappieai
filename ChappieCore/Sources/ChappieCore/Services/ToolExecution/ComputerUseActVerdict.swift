@@ -110,10 +110,15 @@ enum ActVerdict {
     /// The whole verdict. `before` and `after` are `AXRead.stateSummary` values taken around the
     /// action; an element whose state changed is the one case where the sentence can be certain.
     static func sentence(_ choice: ActChoice, handle: Int, label: String,
-                         before: String, after: String) -> String {
+                         before: String, after: String, enabledKnown: Bool = true) -> String {
         let lead = did(choice, handle: handle, label: label)
         if before != after { return lead + " State changed: \(before) → \(after)." }
         switch choice {
+        case .ax(let action) where !enabledKnown && action != ActChooser.scrollToVisible
+            && AXActionName.short(action) != "menu":
+            return lead + " State unchanged (\(after)). This app does not report whether the control is "
+                + "enabled, so it may have been greyed out and ignored the press: the picture shows "
+                + "which, AX cannot. Read the answer below before concluding anything."
         case .ax(let action) where AXActionName.short(action) == "menu":
             return lead + " State unchanged (\(after)). Opening a menu never changes the control's own "
                 + "state, so this says nothing either way: the open menu, if any, is in the answer below."

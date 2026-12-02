@@ -80,6 +80,14 @@ enum AXRead {
         return (value as? NSNumber)?.boolValue
     }
 
+    /// AXEnabled as the app reports it. `known` is false when the attribute is absent (Xcode's debug
+    /// buttons have no AXEnabled at all, measured 2026-12-02), and `value` is then only a default:
+    /// callers must not treat it as a reading.
+    static func enabledState(_ element: AXUIElement) -> (value: Bool, known: Bool) {
+        if let reported = bool(element, kAXEnabledAttribute) { return (reported, true) }
+        return (true, false)
+    }
+
     /// Frame in points (top-left origin, spans all monitors), or nil for a missing or empty one.
     static func frame(_ element: AXUIElement) -> CGRect? {
         var rawPosition: AnyObject?

@@ -42,6 +42,7 @@ enum ActRunner {
     private struct Before: Sendable {
         var alive = true
         var enabled = true
+        var enabledKnown = true
         var declared: [String]?
         var state = ""
         var valueIsNumber = false
@@ -63,7 +64,9 @@ enum ActRunner {
             var read = Before()
             read.alive = AXRead.isAlive(live.element)
             guard read.alive else { return read }
-            read.enabled = AXRead.bool(live.element, kAXEnabledAttribute) ?? true
+            let reported = AXRead.enabledState(live.element)
+            read.enabled = reported.value
+            read.enabledKnown = reported.known
             read.declared = AXRead.actionNames(live.element)
             read.state = AXRead.stateSummary(live.element)
             var raw: AnyObject?
@@ -114,7 +117,8 @@ enum ActRunner {
                               + ActVerdict.vanished(handle: handle), sent: true)
         }
         var text = ActVerdict.sentence(choice, handle: handle, label: label,
-                                       before: before.state, after: after.state)
+                                       before: before.state, after: after.state,
+                                       enabledKnown: entry.enabledKnown)
         if failure == .cannotComplete {
             text += " The app did not answer within \(Int(AXRead.messagingTimeout)) s, which often means the "
                 + "action opened a dialog that waits for you rather than that it failed: look at the view below."

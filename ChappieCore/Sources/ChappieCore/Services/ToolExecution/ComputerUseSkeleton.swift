@@ -71,6 +71,15 @@ enum SkeletonRole {
 
     static func isStructural(_ role: String) -> Bool { structural.contains(role) }
 
+    /// Roles where "enabled or greyed out" is a real question. Used to decide whether a missing
+    /// AXEnabled is worth saying out loud.
+    static let enableable: Set<String> = [
+        kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole,
+        kAXSliderRole, kAXTextFieldRole, kAXMenuItemRole, "AXLink"
+    ]
+
+    static func reportsEnabled(_ role: String) -> Bool { enableable.contains(role) }
+
     /// The one true word about an element's state, or empty. A chevron says expanded/collapsed, a
     /// Dock icon says whether its app is running (pressing a running one raises it, a stopped one
     /// launches it), and a menu bar title says it is open — that is the only sign a menu is showing.
@@ -300,16 +309,21 @@ private final class SkeletonBuilder {
         let handle = HandleRegistry.shared.handle(for: element, in: scope)
 
         var enabled = true
+        var known = true
         var declared = actions
         if probe {
             if Date() > limits.deadline { outcome.partial = true }
             else {
-                enabled = AXRead.bool(element, kAXEnabledAttribute) ?? true
+                let read = AXRead.enabledState(element)
+                enabled = read.value
+                // Only a control can be greyed out; rows and Dock items never report the flag, and
+                // flagging each of them would bury the controls where it matters.
+                known = read.known || !SkeletonRole.reportsEnabled(role)
                 // A greyed-out control declares the same actions and ignores all of them.
                 declared = enabled ? AXRead.actionNames(element) : nil
             }
         } else {
-            enabled = AXRead.bool(element, kAXEnabledAttribute) ?? true
+            enabled = AXRead.enabledState(element).value
         }
 
         let short = SkeletonRole.short(role)
@@ -318,11 +332,11 @@ private final class SkeletonBuilder {
 
         outcome.nodes.append(DirectoryNode(
             handle: handle, role: short, label: label, state: note,
-            actions: declared, enabled: enabled, depth: depth
+            actions: declared, enabled: enabled, enabledKnown: known, depth: depth
         ))
         outcome.entries.append(DirectoryEntry(
             handle: handle, role: short, label: label, state: note,
-            actions: declared, enabled: enabled, depth: depth, element: element
+            actions: declared, enabled: enabled, enabledKnown: known, depth: depth, element: element
         ))
         return handle
     }

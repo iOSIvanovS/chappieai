@@ -26,6 +26,9 @@ struct DirectoryNode: Equatable {
     /// Full AX action names the element declares; nil when the walk could not ask.
     var actions: [String]?
     var enabled: Bool
+    /// False when the app does not report AXEnabled at all (Xcode's debug bar does not), so `enabled`
+    /// is a default and not a reading. The line says so instead of presenting a guess as a fact.
+    var enabledKnown: Bool = true
     /// Nesting below the scope root: the indentation.
     var depth: Int
     /// Children that exist but were not printed (budget, depth cap). Expansion reaches them.
@@ -91,7 +94,9 @@ enum ComputerUseDirectory {
         let listed = AXActionName.listed(actions)
         // No declared action is a real answer: AX cannot press what exposes nothing, and the line is
         // printed for context (a group, a label) rather than as something to act on.
-        return listed.isEmpty ? "no-actions" : "[" + listed.joined(separator: " ") + "]"
+        if listed.isEmpty { return "no-actions" }
+        let hint = "[" + listed.joined(separator: " ") + "]"
+        return node.enabledKnown ? hint : hint + " enabled?"
     }
 
     /// The paragraph under the header. Short on purpose: it rides in every reply, and every reply
@@ -102,6 +107,8 @@ enum ComputerUseDirectory {
         two are matched. Act by handle; a line ending in (+N) has N children not shown, and its
         handle as `parent` expands them. `filter` matches role or label. `[?]` means the walk could
         not read the actions; `no-actions` means AX cannot act on it at all (printed for context).
+        `enabled?` means the app does not report whether the control is enabled: the picture shows
+        a greyed one, AX cannot.
         """
 
     // MARK: - Narrowing

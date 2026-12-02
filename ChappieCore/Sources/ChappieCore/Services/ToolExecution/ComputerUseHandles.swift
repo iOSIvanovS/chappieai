@@ -64,6 +64,8 @@ struct DirectoryEntry: @unchecked Sendable {
     /// Short action names the element declares (`press`, `menu`). Nil when the walk could not ask.
     let actions: [String]?
     let enabled: Bool
+    /// False when the app never reported AXEnabled: `enabled` is then a default, not a reading.
+    var enabledKnown: Bool = true
     /// Ancestor depth below the scope root, for indentation.
     let depth: Int
     let element: AXUIElement?
