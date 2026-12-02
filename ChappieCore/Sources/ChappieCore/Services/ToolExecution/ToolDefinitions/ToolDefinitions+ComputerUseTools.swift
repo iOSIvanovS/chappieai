@@ -236,11 +236,11 @@ extension ToolExecutionService {
                     ),
                     "action": AIToolProperty(
                         type: "string",
-                        description: "One of the actions the line declares in [brackets] — press, menu, … Default: the element's first declared action. Also accepted: focus, reveal (bring into view), set (with value)."
+                        description: "One of the actions the line declares in [brackets] — press, menu, … Default: the element's first declared action. Also accepted: focus, reveal (bring into view), set (with value), type (with value)."
                     ),
                     "value": AIToolProperty(
                         type: "string",
-                        description: "The text or number to write, with action: set. Needs an element whose value AX lets us change."
+                        description: "The text or number to write, with action: set (needs an element whose value AX lets us change) or type (typed with the keyboard at the caret of the focused element)."
                     ),
                     "monitor": AIToolProperty(
                         type: "integer",
@@ -268,7 +268,8 @@ extension ToolExecutionService {
             Handles keep their number when the window is read again, so a handle you hold stays good. \
             Actions: any the line declares in [brackets] (press, menu, confirm, inc, dec, pick, cancel); \
             focus; reveal, which scrolls the element into view; set with value, which writes a field's \
-            text or a slider's number. Nothing here clicks or drags: a control that ignores AX is reported \
+            text or a slider's number; type with value, which focuses the element and presses the keys in \
+            its app without raising it, for fields that refuse set (newline presses Return). Nothing here clicks or drags: a control that ignores AX is reported \
             as ignoring it, and you reach the result another way, such as a menu item via computer_screen. \
             A handle from computer_screen is refused here by name; use computer_screen_act for it.
             """,
@@ -280,7 +281,7 @@ extension ToolExecutionService {
                     ),
                     "action": AIToolProperty(
                         type: "string",
-                        description: "press, menu, confirm, inc, dec, pick, cancel — whatever the line declares — or focus, reveal, set. Default: the first declared action."
+                        description: "press, menu, confirm, inc, dec, pick, cancel — whatever the line declares — or focus, reveal, set, type. Default: the first declared action."
                     ),
                     "value": AIToolProperty(
                         type: "string",

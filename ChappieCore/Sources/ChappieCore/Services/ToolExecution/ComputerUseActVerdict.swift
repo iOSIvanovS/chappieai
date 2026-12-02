@@ -26,6 +26,9 @@ enum ActChoice: Equatable {
     case focus
     /// Write the element's value.
     case set(String)
+    /// Focus the element, then press the keys of this text in its process (the fallback for a field
+    /// whose value AX will not write).
+    case type(String)
     /// Nothing is sent; the text says why.
     case refused(String)
 }
@@ -53,6 +56,11 @@ enum ActChooser {
                 return .refused("action set needs a value: pass value with the text to write into \(label).")
             }
             return .set(value)
+        case "type":
+            guard let value else {
+                return .refused("action type needs a value: pass value with the text to type into \(label).")
+            }
+            return .type(value)
         case "reveal", "scrolltovisible":
             return .ax(scrollToVisible)
         case "":
@@ -77,7 +85,7 @@ enum ActChooser {
         let names = AXActionName.listed(declared)
         let own = names.isEmpty ? "none" : names.joined(separator: ", ")
         return "\(label) does not declare the action \"\(word)\". It declares: \(own). "
-            + "Every element also accepts focus, set (with value) and reveal."
+            + "Every element also accepts focus, set (with value), type (with value) and reveal."
     }
 }
 
@@ -103,6 +111,8 @@ enum ActVerdict {
         case .focus:          return "Gave keyboard focus to \(name) (\(label))."
         case .set(let text):
             return "Wrote \"\(AXText.oneLine(text, limit: 60))\" into \(name) (\(label))."
+        case .type(let text):
+            return "Focused \(name) (\(label)) and typed \"\(AXText.oneLine(text, limit: 60))\" with the keyboard."
         case .refused:        return ""
         }
     }
@@ -135,6 +145,10 @@ enum ActVerdict {
         case .set:
             return lead + " The value reads the same afterwards (\(after)), so the field may have "
                 + "refused it. Check the answer below before relying on it."
+        case .type:
+            return lead + " The value reads the same afterwards (\(after)). Some fields do not publish "
+                + "their text through AX, so this does not prove the keys were lost: the picture below "
+                + "shows what the field holds."
         case .refused(let why):
             return why
         }

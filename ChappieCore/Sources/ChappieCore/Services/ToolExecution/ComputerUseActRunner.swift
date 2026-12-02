@@ -141,6 +141,12 @@ enum ActRunner {
             guard probe == .success, settable.boolValue else { return .attributeUnsupported }
             let value = ActValue.coerce(text, currentIsNumber: valueIsNumber)
             return AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, value)
+        case .type(let text):
+            let focused = AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            guard focused == .success else { return focused }
+            var pid: pid_t = 0
+            AXUIElementGetPid(element, &pid)
+            return AXTyping.post(text, toPid: pid) ? .success : .failure
         case .refused:
             return .failure
         }
@@ -157,7 +163,9 @@ enum ActRunner {
             if case .set = choice {
                 return "\(name) is not writable through AX (AX error \(error.rawValue)): it has no "
                     + "settable value. For a text field in an app that hides its text from AX, "
-                    + "text input is a separate step that is not available yet."
+                    + "use action type: it focuses the element and presses the keys in that app "
+                    + "(typed at the caret, nothing is selected or replaced, and the app is not "
+                    + "brought to the front)."
             }
             return "\(name) does not support that (AX error \(error.rawValue))."
         case .invalidUIElement:
