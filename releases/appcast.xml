@@ -396,5 +396,18 @@
                 type="application/octet-stream"
             />
         </item>
+
+        <item>
+            <title>Version 1.1.1</title>
+            <pubDate>Wed, 02 Dec 2026 18:17:27 +0000</pubDate>
+            <sparkle:version>31</sparkle:version>
+            <sparkle:shortVersionString>1.1.1</sparkle:shortVersionString>
+            <enclosure
+                url="https://github.com/iOSIvanovS/chappieai/releases/download/v1.1.1/ChappieAI-1.1.1.dmg"
+                sparkle:edSignature="8QyRN2eoyVn1iJb7BrhVspe1ELf7CaLcYP2PbX4hPFu7LgQSLpgeS33uKWYIHVjuxuPtpJsSEe7BJpA0smuPAA=="
+                length="11091529"
+                type="application/octet-stream"
+            />
+        </item>
     </channel>
 </rss>
