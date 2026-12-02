@@ -61,7 +61,11 @@ extension ToolExecutionService {
             parent: <handle> prints one branch of the tree in more depth; filter: <text> narrows the \
             directory to matching lines and their ancestors; limit sets how many lines are printed. \
             Act on the handles with computer_window_act. For the Dock and the menu bar use \
-            computer_screen — they are not inside any window.
+            computer_screen — they are not inside any window. \
+            iOS Simulator apps are read through the Simulator window (Device Hub), and only what the app \
+            draws as its own content is listed. UIKit bars, the navigation bar and the tab bar, are \
+            usually absent from the directory, so a screen can be entered but not left unless its back \
+            control is drawn as content.
             """,
             parameters: AIToolParameters(
                 properties: [
@@ -145,7 +149,9 @@ extension ToolExecutionService {
             Actions: any the line declares in [brackets] (press, menu, confirm, inc, dec, pick, cancel); \
             focus; reveal, which scrolls the element into view; set with value, which writes a field's \
             text or a slider's number; type with value, which focuses the element and presses the keys in \
-            its app without raising it, for fields that refuse set (newline presses Return). Nothing here clicks or drags: a control that ignores AX is reported \
+            its app without raising it, for fields that refuse set (newline presses Return). \
+            In iOS Simulator apps type does not reach the app: use set there. \
+            Nothing here clicks or drags: a control that ignores AX is reported \
             as ignoring it, and you reach the result another way, such as a menu item via computer_screen. \
             A handle from computer_screen is refused here by name; use computer_screen_act for it.
             """,

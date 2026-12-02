@@ -12,6 +12,19 @@ were bumped in the project file but never published; they are not listed here.
 
 ---
 
+## [1.1.1] — 2026-12-02
+
+### Computer use
+
+- The mouse-era tools and their code are gone for good. Computer use is now exactly four tools: `computer_screen`, `computer_window`, `computer_screen_act` and `computer_window_act`.
+- `computer_window` no longer falls back to another window when `parent` is given as printed (`e108`). The prefix is accepted, and an unparsable value is refused with an explanation.
+- Controls whose app does not report an enabled flag are marked `enabled?`, and the verdict says so when nothing changed after a press.
+- `type` sends text to the focused field without raising the app.
+- Tool descriptions now state the iOS Simulator limits: only content drawn by the app is listed, UIKit bars are usually absent, and `type` does not reach simulator apps, so `set` is used there.
+- The cache breakpoint sits on the last block of the request, so window pictures are cached together with their text.
+
+---
+
 ## [1.1.0] — 2026-11-24
 
 ### Computer use
