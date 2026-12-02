@@ -58,6 +58,34 @@ struct FlexBool: Decodable {
     }
 }
 
+/// Text, or a number/bool sent where text was expected. A slider's value arrives as 5, a checkbox's
+/// as true, and one strict String field would fail the whole decode and drop every other argument.
+struct FlexString: Decodable {
+    let value: String
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let s = try? c.decode(String.self) { value = s; return }
+        if let i = try? c.decode(Int.self) { value = String(i); return }
+        if let d = try? c.decode(Double.self) { value = String(d); return }
+        if let b = try? c.decode(Bool.self) { value = b ? "true" : "false"; return }
+        throw DecodingError.typeMismatch(String.self,
+            .init(codingPath: decoder.codingPath, debugDescription: "Expected text or a scalar"))
+    }
+}
+
+/// A handle as the model writes it back: 17, "17", "e17" or "E17". The directory prints `e17`, so
+/// copying it verbatim must work as well as the bare number.
+struct FlexHandle: Decodable {
+    let value: Int
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if let i = try? c.decode(Int.self), i > 0 { value = i; return }
+        if let s = try? c.decode(String.self), let n = HandleParser.number(s) { value = n; return }
+        throw DecodingError.typeMismatch(Int.self,
+            .init(codingPath: decoder.codingPath, debugDescription: "Expected a handle such as e17"))
+    }
+}
+
 /// Arguments of computer_screenshot.
 struct ComputerScreenshotArguments: Decodable {
     /// Older name of `monitor`, still accepted as a fallback.

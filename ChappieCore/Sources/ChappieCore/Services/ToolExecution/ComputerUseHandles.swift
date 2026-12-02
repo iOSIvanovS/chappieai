@@ -152,6 +152,16 @@ final class HandleRegistry: @unchecked Sendable {
         indexes[scope] = indexes[scope]?.filter { $0.value != handle }
     }
 
+    /// Drops a handle from whichever scope holds it. The act tools use it when an element is found
+    /// dead: they know the number, and the number is unique across scopes.
+    func forgetEverywhere(_ handle: Int) {
+        lock.lock(); defer { lock.unlock() }
+        for scope in Array(entries.keys) where entries[scope]?[handle] != nil {
+            entries[scope]?[handle] = nil
+            indexes[scope] = indexes[scope]?.filter { $0.value != handle }
+        }
+    }
+
     /// Forgets a scope — a closed window must not leave live handles behind.
     func invalidate(_ scope: HandleScope) {
         lock.lock(); defer { lock.unlock() }
@@ -170,6 +180,15 @@ final class HandleRegistry: @unchecked Sendable {
         }
         if let owner = ownerOf(handle, excluding: scope) { return .otherScope(owner: owner) }
         return .noDirectory
+    }
+
+    /// The scope that issued this number, whichever it is. Numbers are monotonic across the whole
+    /// process, so at most one scope holds a given one: the act tools use this to tell "this handle
+    /// belongs to the other pair of tools" from "nobody ever issued it".
+    func scope(of handle: Int) -> HandleScope? {
+        lock.lock(); defer { lock.unlock() }
+        for candidate in order.reversed() where entries[candidate]?[handle] != nil { return candidate }
+        return nil
     }
 
     /// The most recently read OTHER scope that issued this number.
@@ -238,6 +257,18 @@ extension HandleRefusal {
         "\(HandleParser.text(handle)) no longer exists: the element was removed or replaced since it "
             + "was read (a folder collapsed, a tab changed, a list reloaded). This is not an empty "
             + "branch. Read the window again for its current handles."
+    }
+
+    /// A handle given to computer_window_act that the desktop pair issued.
+    static func desktopHandleInWindowAct(handle: Int) -> String {
+        "\(HandleParser.text(handle)) belongs to the desktop (the Dock or the menu bar), not to a window. "
+            + "Act on it with computer_screen_act."
+    }
+
+    /// A handle given to computer_window_act that no read ever issued, or that has been dropped.
+    static func unissuedForWindowAct(handle: Int) -> String {
+        "\(HandleParser.text(handle)) is not a handle of any window that has been read (never issued, or "
+            + "dropped since). Call computer_window first, then act on a handle it prints."
     }
 
     /// The element did not answer at all, which is neither alive nor proven gone.

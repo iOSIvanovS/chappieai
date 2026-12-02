@@ -204,7 +204,7 @@ public actor ToolExecutionService {
     /// numbered screenshot is not one image: the element list is the half the model reasons about,
     /// and it has to reach the model as a tool result, not only baked into the pixels.
     public static let textAndImageTools: Set<String> = documentImageTools.union([
-        "computer_screen", "computer_window",
+        "computer_screen", "computer_window", "computer_screen_act", "computer_window_act",
         "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
         "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action"
     ])
@@ -310,7 +310,7 @@ public actor ToolExecutionService {
                  "git_log", "git_reset", "git_revert", "git_checkout":
                 return try await executeGitTool(name: name, argsData: argsData)
 
-            case "computer_screen", "computer_window",
+            case "computer_screen", "computer_window", "computer_screen_act", "computer_window_act",
                  "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
                  "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action":
                 return try await executeComputerUseTool(name: name, argsData: argsData)

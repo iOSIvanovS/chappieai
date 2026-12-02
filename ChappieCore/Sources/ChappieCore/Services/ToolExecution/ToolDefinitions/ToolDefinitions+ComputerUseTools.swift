@@ -12,7 +12,9 @@ extension ToolExecutionService {
     func computerUseTools() -> [AITool] {
         [
             computerScreenTool(),
+            computerScreenActTool(),
             computerWindowTool(),
+            computerWindowActTool(),
             computerScreenshotTool(),
             computerMoveTool(),
             computerMoveByTool(),
@@ -209,6 +211,83 @@ extension ToolExecutionService {
                     )
                 ],
                 required: []
+            )
+        ))
+    }
+
+    private func computerScreenActTool() -> AITool {
+        AITool(function: AIFunctionDefinition(
+            name: "computer_screen_act",
+            description: """
+            Act on one element from computer_screen — a Dock icon, a menu bar title, an item of an open \
+            menu — then wait 3 seconds and answer with the same view as computer_screen, so you see what \
+            the action did. Pressing a Dock icon of a running app raises its window (this is how a \
+            minimised or covered window is brought forward); pressing one that is not running launches it. \
+            Pressing a menu bar title opens its menu, and the answer lists the menu's items as new \
+            handles: press one of them next. The answer starts with a verdict: what was sent, and \
+            whether the element's own state changed. No cursor is moved, no coordinate is used. \
+            A handle from computer_window is refused here by name; use computer_window_act for it.
+            """,
+            parameters: AIToolParameters(
+                properties: [
+                    "handle": AIToolProperty(
+                        type: "string",
+                        description: "The element, as printed by computer_screen: e17 (or just 17)."
+                    ),
+                    "action": AIToolProperty(
+                        type: "string",
+                        description: "One of the actions the line declares in [brackets] — press, menu, … Default: the element's first declared action. Also accepted: focus, reveal (bring into view), set (with value)."
+                    ),
+                    "value": AIToolProperty(
+                        type: "string",
+                        description: "The text or number to write, with action: set. Needs an element whose value AX lets us change."
+                    ),
+                    "monitor": AIToolProperty(
+                        type: "integer",
+                        description: "Which monitor the answer shows. Default: the one computer_screen last looked at."
+                    ),
+                    "app": AIToolProperty(
+                        type: "string",
+                        description: "Whose menu bar the answer lists. Default: the app computer_screen last read. Pass it when you press a menu bar title of another app."
+                    )
+                ],
+                required: ["handle"]
+            )
+        ))
+    }
+
+    private func computerWindowActTool() -> AITool {
+        AITool(function: AIFunctionDefinition(
+            name: "computer_window_act",
+            description: """
+            Act on one element inside a window — a button, a disclosure triangle, a row, a field — by its \
+            handle from computer_window, then wait 3 seconds and answer with the same view of that same \
+            window: a fresh picture (not repeated if nothing on screen changed) and the directory. The \
+            window does not have to be frontmost; the action goes to the element itself, wherever it is. \
+            The answer starts with a verdict: what was sent and whether the element's own state changed. \
+            Handles keep their number when the window is read again, so a handle you hold stays good. \
+            Actions: any the line declares in [brackets] (press, menu, confirm, inc, dec, pick, cancel); \
+            focus; reveal, which scrolls the element into view; set with value, which writes a field's \
+            text or a slider's number. Nothing here clicks or drags: a control that ignores AX is reported \
+            as ignoring it, and you reach the result another way, such as a menu item via computer_screen. \
+            A handle from computer_screen is refused here by name; use computer_screen_act for it.
+            """,
+            parameters: AIToolParameters(
+                properties: [
+                    "handle": AIToolProperty(
+                        type: "string",
+                        description: "The element, as printed by computer_window: e173 (or just 173). The window is the one that issued it."
+                    ),
+                    "action": AIToolProperty(
+                        type: "string",
+                        description: "press, menu, confirm, inc, dec, pick, cancel — whatever the line declares — or focus, reveal, set. Default: the first declared action."
+                    ),
+                    "value": AIToolProperty(
+                        type: "string",
+                        description: "The text or number to write, with action: set."
+                    )
+                ],
+                required: ["handle"]
             )
         ))
     }

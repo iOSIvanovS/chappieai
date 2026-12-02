@@ -53,12 +53,14 @@ extension ToolExecutionService {
             var app: String?
         }
         let args = (try? JSONDecoder().decode(Args.self, from: argsData)) ?? Args()
-        return await screenLook(monitor: args.monitor?.value ?? 0, app: args.app, verdict: nil)
+        return await screenLook(monitor: args.monitor?.value ?? 0, app: args.app, verdict: nil,
+                                unchangedFrom: nil)
     }
 
     /// The answer of computer_screen, and of computer_screen_act: same picture, same directory, with
     /// the action's verdict on top. Built in one place so an action's reply cannot drift from a look's.
-    static func screenLook(monitor: Int, app: String? = nil, verdict: String?) async -> String {
+    static func screenLook(monitor: Int, app: String? = nil, verdict: String?,
+                           unchangedFrom: String?) async -> String {
         let displays: [(id: CGDirectDisplayID, bounds: CGRect)] = await MainActor.run {
             NSScreen.screens.map { screen in
                 let id = Self.displayID(of: screen)
@@ -70,6 +72,7 @@ extension ToolExecutionService {
                 + "\(displays.count), indexes 0...\(max(0, displays.count - 1))."
         }
         let display = displays[monitor]
+        DesktopContext.shared.remember(monitor: monitor, app: app)
         let dockPID: pid_t? = await MainActor.run {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock")
                 .first?.processIdentifier
@@ -84,6 +87,8 @@ extension ToolExecutionService {
             let captured = try await ComputerCapture.display(display.id, includeCursor: true)
             if captured.isBlank {
                 pictureNote = "the capture came back empty: this display has no drawable surface right now."
+            } else if let unchangedFrom, PictureFingerprint.of(captured.image) == unchangedFrom {
+                pictureNote = ActVerdict.unchangedPicture
             } else if let prepared = ImageDownscaler.prepare(captured.image,
                                                              longSide: desktopPictureLongSide) {
                 uri = "data:\(prepared.mimeType);base64,\(prepared.data.base64EncodedString())"

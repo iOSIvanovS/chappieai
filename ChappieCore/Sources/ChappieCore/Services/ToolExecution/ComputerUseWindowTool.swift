@@ -65,14 +65,19 @@ extension ToolExecutionService {
             parent: args.parent.flatMap { $0.value == 0 ? nil : $0.value },
             filter: args.filter,
             limit: max(20, args.limit?.value ?? 200),
-            verdict: nil
+            verdict: nil,
+            unchangedFrom: nil
         )
     }
 
     /// The answer of computer_window, and of computer_window_act: same picture, same directory, with
     /// the action's verdict on top. One builder, so an action's reply cannot drift from a look's.
+    ///
+    /// `unchangedFrom` is the fingerprint of the picture taken before an action: when the new capture
+    /// matches it, the picture is not sent again and the answer says so.
     static func windowLook(windowID: CGWindowID?, app: String?, parent: Int?,
-                           filter: String?, limit: Int, verdict: String?) async -> String {
+                           filter: String?, limit: Int, verdict: String?,
+                           unchangedFrom: String?) async -> String {
         let listed: [ComputerWindow]
         do {
             listed = try await ComputerWindows.listed()
@@ -90,7 +95,10 @@ extension ToolExecutionService {
                                               from: listed, frontmost: frontmost)
         } catch {
             let available = listed.map { "  " + ComputerWindows.line($0) }.joined(separator: "\n")
-            return "❌ computer_window: " + error.localizedDescription
+            // The action already happened when a verdict exists, and a closed window is its likely
+            // consequence: say what was done before saying the window is gone.
+            let lead = (verdict?.isEmpty == false) ? verdict! + "\n\n" : ""
+            return lead + "❌ computer_window: " + error.localizedDescription
                 + "\n\nWindows open right now:\n" + available
         }
 
@@ -104,6 +112,8 @@ extension ToolExecutionService {
             if captured.isBlank {
                 pictureNote = "the window has no drawable surface right now — it is probably "
                     + "minimised or fully hidden. Its AX directory below is still real."
+            } else if let unchangedFrom, PictureFingerprint.of(captured.image) == unchangedFrom {
+                pictureNote = ActVerdict.unchangedPicture
             } else if let prepared = ImageDownscaler.prepare(captured.image,
                                                             longSide: windowPictureLongSide) {
                 uri = "data:\(prepared.mimeType);base64,\(prepared.data.base64EncodedString())"

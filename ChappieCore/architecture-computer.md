@@ -256,6 +256,48 @@ Not solved here: the degradation lives for one turn only. The saved thread keeps
 the next turn is refused again and shrunk again. The real answer is the one already written in §2.6
 — pictures out of the history and into the request tail — and this is the safety net until then.
 
+### 2.12 The acting tools: one path, no mouse, a verdict that does not overclaim.
+
+`computer_screen_act` and `computer_window_act` differ only in the scope a handle must belong to and in
+the view they answer with. Between those two ends everything is `ActRunner`: read the element once
+(alive, enabled, declared actions, state), choose the action, fire it, wait 3 s, read the state again.
+
+**What an action word means** (`ActChooser`, pure). A declared action by short or full name, any case;
+no word takes `press` when declared and otherwise the first declared one; an unreadable action list
+tries only `press`, blind, and refuses any other word instead of guessing it. Three words need no
+declaration because they are not actions of the element's own: `focus` (sets `AXFocused`), `reveal`
+(`AXScrollToVisible`, the AX answer to scrolling, per the open question in §10) and `set` with `value`
+(writes `AXValue`; a numeric value is written as a number when the current one is a number, since a
+slider refuses text). `click` is read as `press`, the habit word, never as a mouse click. A value with
+no word means `set`.
+
+**What the sentence may claim** (`ActVerdict`, pure). A changed state is stated as a change. An unchanged
+state is never called a failure for `menu` — opening a menu leaves the button alone — and for every other
+action says the element's own state is not the only place an effect can land, then points at the view
+below. The old verdict ended with "retry with action: mouse"; there is no mouse now, so a control that
+ignores AX is reported as such and the model is sent to another route to the same result (a menu item,
+a different control). A write that reads back unchanged is flagged as possibly refused.
+
+**Refusals are specific.** A handle is checked against its scope before anything is sent, and the
+refusal names the tool that owns it. A dead element is `gone`, never "empty" (§2.9b). A disabled one is
+not poked: it declares actions and ignores them. An unsupported action, a non-writable value, an app that implements no accessibility, and a revoked
+permission each have their own sentence. `-25204` (cannot complete) is NOT an error after a press: an action that opens a modal
+dialog blocks the app's answer, so the sentence flags it and the view below says which it was.
+
+**The unchanged-picture rule** (§2.7) is now live. The view is fingerprinted — SHA-256 over the pixels
+and geometry, so one ticking checkbox changes it — before the action; if the capture after it matches,
+the picture is not re-sent and the text says so. Only when something was actually sent: a refused
+action compares nothing.
+
+**The menu bar needs a memory.** After pressing a menu bar title the answer must list THAT app's open
+menu, but the default for `computer_screen` is the frontmost app — Chappie. `DesktopContext` remembers
+the monitor and `app` of the last `computer_screen` call, and `computer_screen_act` reuses them unless
+told otherwise.
+
+**A vanished element is not a failure.** A close button or a dismissed sheet kills its own element;
+after the wait the runner finds it dead, retires the number everywhere, and says that this is expected
+when the control closes something.
+
 ## 3. Several windows in one app
 
 Three Xcode project windows and four simulator windows in one Device Hub belong to a single process
@@ -308,12 +350,8 @@ ToolExecution/
 ├── ComputerUseScreenTool.swift                  [exists] computer_screen: monitor picture, Dock
 │                                                          and menu bar directory, running apps
 ├── ComputerUseRunningApps.swift                 [exists] the app list under it, and its wording
-├── ComputerUseScreenActTool.swift               [new]    computer_screen_act: handle → action → 3 s
-│                                                          → same answer as computer_screen
 ├── ComputerUseWindowTool.swift                  [exists] computer_window: window resolution,
 │                                                          skeleton directory, window list
-├── ComputerUseWindowActTool.swift               [new]    computer_window_act: handle → action →
-│                                                          3 s → same answer as computer_window
 ├── ComputerUseWindows.swift                     [exists] SCShareableContent enumeration, window
 │                                                          descriptor, junk filter, picking a window
 ├── ComputerUseHandles.swift                     [exists] e1..eN registry, scope-tagged (display or
@@ -326,8 +364,14 @@ ToolExecution/
 ├── ComputerUseSkeleton.swift                    [exists] the walk that builds a skeleton: node
 │                                                          and depth budgets, deadline, clipping,
 │                                                          outline rows collapsed to row + twist
-├── ComputerUseActVerdict.swift                  [new]    one action path shared by both acting
-│                                                          tools: state before/after, picture hash
+├── ComputerUseActTools.swift                    [exists] computer_screen_act + computer_window_act:
+│                                                          scope check, then the shared runner, then
+│                                                          the same view as the looking tool
+├── ComputerUseActRunner.swift                   [exists] ONE action path for both: alive? enabled?
+│                                                          fire, 3 s, alive? state after. Own process
+│                                                          on the main actor (§2.10)
+├── ComputerUseActVerdict.swift                  [exists] pure: word → action, value coercion, the
+│                                                          verdict sentences, picture fingerprint
 ├── ComputerUseAXWalker.swift                    [exists] walks one AX window under budgets
 ├── ComputerUseAXRead.swift                      [exists] the only reader of AXUIElement
 ├── ComputerUseAXAction.swift                    [exists] AX action execution, on a handle
@@ -516,7 +560,7 @@ working text directory.
 | 4 | `computer_screen` | **written 2026-12-01**, verified outside the app and by 12 pure tests: the Dock is `AXApplication` → `AXList` of `AXDockItem` (each carrying `AXIsApplicationRunning`), the menu bar is `kAXMenuBarAttribute` of the frontmost app, and a menu that is not open lists its items with an empty 0×0 frame. Live call from the app still owed — the running build predates the tool |
 | 5 | `computer_window` | **written 2026-12-01**, build green, 13 new pure tests (AX window matched by title, display by overlap, header, verdict first, hidden count, siblings). Live call owed: the running build predates the tool |
 | 5b | payload recovery (§2.11) | **done 2026-12-02**, 16 pure tests: refusal shapes, picture drop keeps the newest two and names the source, head+tail shortening, whole exchanges dropped with pairing intact, a ladder that ends at two pictures. Live: the next long computer-use turn that used to die at 413 |
-| 6 | `computer_screen_act` + `computer_window_act` | press a chevron, press a disabled control, unchanged-picture case |
+| 6 | `computer_screen_act` + `computer_window_act` | **written 2026-12-02**, build green, 31 new pure tests (§2.12). Live run owed: the running build predates both tools — press a chevron, press a disabled control, the unchanged-picture case, a menu bar press with the open menu in the answer, a Dock press that raises a window |
 | 7 | text input | native field, web-view field |
 | 8 | demolition: mouse off, old nine names gone, `ScreenFrame` gone | build, tests, live run |
 | 9 | old code deleted (`[goes]` above) | build, tests |
@@ -566,6 +610,7 @@ its only remaining producer, and old tools are deleted only after the new ones a
 
 | Date | Change |
 |---|---|
+| 2026-12-02 (10) | **The acting tools landed (step 6).** `computer_screen_act` and `computer_window_act` share `ActRunner` (alive → enabled → fire → 3 s → alive again → state compared) and differ in scope check and view only. No mouse path exists: `click` is the habit word for `press`, a control that ignores AX is reported as ignoring it, and the verdict no longer ends with "retry with action: mouse". `focus`, `reveal` (`AXScrollToVisible`) and `set` (with number-vs-text coercion) are accepted without being declared. `-25204` after a press is treated as "probably a modal dialog" rather than failure. The unchanged-picture rule of §2.7 is live: SHA-256 over pixels and geometry before and after, picture not re-sent when equal. `DesktopContext` remembers the last `computer_screen` monitor and app so a menu bar press answers with that app's open menu, not Chappie's. Handles accept `17`, `"17"` and `"e17"`. Verified: build green, 0 errors, 1218 tests in 160 suites (31 new), 51 in 6. Not verified: any live action — the running build predates both tools; the 3 s wait; that pressing an Xcode menu bar item works while Chappie is frontmost; what a modal dialog does to the answer. |
 | 2026-12-02 (9) | **A refused body is shrunk and re-sent (§2.11).** A live turn of ten `computer_*` calls died with `FUNCTION_PAYLOAD_TOO_LARGE`: the gateway refused the request body (4.5 MB), not the token count. The body is filled by pictures — ~2400 tokens and 300–500 KB each, against 6–8 KB for a 150-line directory — so ten captures are the whole limit. Chosen on the user's proposal: react to the refusal instead of capping in advance, because a preventive cap would throw away pictures that still fit on every turn. `PayloadRecovery` shrinks in three levels (oldest pictures → long old tool results → oldest whole exchanges) and the orchestrator **keeps** the shrunk history rather than applying it to one request, re-sets the sent-prefix fingerprint, and stops after a level that removed nothing instead of resending an identical body. Pairing is preserved at every level: a result goes only with its call, and a picture message goes with the exchange that produced it. `RetryReason.payloadTooLarge` shows the shrink in the action bar, 10 locales. Verified: build green, 0 errors, 0 warnings, 1187 tests in 155 suites (16 new), 51 in 6. Not verified: recovery from inside a real turn — the running build predates it. |
 | 2026-12-01 (8) | **Handles became stable: identity keying, dead vs empty, and a branch walk that cannot be cut off.** The live run of step 5 failed `parent: 180` with "this element was not in this window's directory" and answered a stale number with "this element exposes no children" — the two halves of one design error: handles were re-issued on every read, so a number the model was holding pointed nowhere. The fix is the element itself as the key. Measured first (§2.8b): `AXIdentifier` covers 26% of an Xcode tree and 0% of Chrome's, and its 94 nodes share just 20 values, so it cannot address anything; there is no `AXWindowNumber` attribute at all. `CFEqual`/`CFHash` do work — 100 of 100 positions across two consecutive walks of an unchanged window, and 79 of 80 held elements found by a later independent walk, which is what a dictionary key needs. The registry now merges instead of replacing (4000 entries per scope, oldest unseen dropped first), `AXRead.isAlive` separates `kAXErrorInvalidUIElement` (-25202, gone) from `kAXErrorCannotComplete` (busy, still alive) — measured by opening and closing a Finder window of my own, while a closed menu's items stay valid — and `parent` walks the branch FROM the element, which removes the budget cap that made the branch unreachable, at the cost of losing the ancestor chain above it. An `AXIdentifier` now labels an otherwise anonymous container when no title, value or description exists. Verified: build green, 0 errors, 0 warnings, 1171 tests in 151 suites (8 new), 51 in 6. Not verified: the tool paths from inside the app — the running build predates this; the identity probes ran as separate processes. |
 | 2026-12-01 (7) | **`computer_window` written (step 5).** Resolution is `window` id → `app` → frontmost, and the AX window that belongs to the captured one is matched by title: exact, then a prefix in either direction (documents and web content report suffixed titles such as `Intro — 12/12`), then the first window — because `AXUIElement` has no window number and refusing a window whose title changed would be worse than naming the one it did walk. The display that owns the window is chosen by maximum overlap over `CGGetActiveDisplayList`/`CGDisplayBounds` rather than `NSScreen`, whose frames are flipped while `SCWindow` and AX both use a top-left origin. `parent` deepens the walk (node budget 150 → 420) instead of resolving the element out of the registry, because the branch it names may be exactly what the budget cut off, so a re-walk is the honest way to see it. The own-process branch is inherited from (6): an own window is walked on the main actor under 4 s. Step 5 also produced the first real token measurement of the redesign, from the request log rather than arithmetic: one `computer_screen` answer costs **3252 tokens** and the next one **3413** (6 more menu-bar lines), of which the 1440×932 picture is about 2400 — so my `w×h/750` estimate of 1789 was low by a third, and the picture, not the directory, is what an answer spends. Under the ordinary cache at 93–94% read a step cost 2.66–2.88 RUB against 28.96 for the cold first step. Verified: build green, 0 errors, 0 warnings, 1163 tests in 150 suites (13 new), 51 in 6. Not verified: any live call — the running build predates the tool, so no window has been walked through it. |

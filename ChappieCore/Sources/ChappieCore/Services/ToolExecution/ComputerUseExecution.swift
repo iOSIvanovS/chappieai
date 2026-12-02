@@ -26,6 +26,8 @@ extension ToolExecutionService {
         // until step 8 removes them; the new pair answers for the whole desktop.
         case "computer_screen":     return await Self.computerScreen(argsData: argsData)
         case "computer_window":     return await Self.computerWindow(argsData: argsData)
+        case "computer_screen_act": return await Self.computerScreenAct(argsData: argsData)
+        case "computer_window_act": return await Self.computerWindowAct(argsData: argsData)
         case "computer_screenshot": return await captureScreenshot(argsData: argsData)
         case "computer_move_to":    return await performMoveTo(argsData: argsData)
         case "computer_move_by":    return await performMoveBy(argsData: argsData)
