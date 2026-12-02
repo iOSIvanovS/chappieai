@@ -7,7 +7,6 @@ extension AIOrchestrator {
     func executeToolCalls(
         _ toolCalls: [AIToolCall],
         sessionHistory: inout [AIMessage],
-        latestScreenFrame: inout [AIMultimodalPart]?,
         loopGuard: inout LoopGuard,
         collectedOutputFiles: inout [String],
         onToolCall: @Sendable (String, String) -> Void,
@@ -62,8 +61,7 @@ extension AIOrchestrator {
                 }
             }
 
-            // view_image / fetch_attachment / computer_screenshot / computer_click / computer_scroll /
-            // computer_type: tool results can't carry images (providers only accept image_url inside
+            // view_image / fetch_attachment: tool results can't carry images (providers only accept image_url inside
             // user-role multimodal content). Strip the marker, keep a short text acknowledgment in the
             // tool message, and inject the actual image as a synthetic user message right after — this
             // is the only way the model actually "sees" it.
@@ -92,17 +90,9 @@ extension AIOrchestrator {
                     tool_call_id: toolCall.id,
                     name: toolName
                 ))
-                if ToolExecutionService.screenFrameTools.contains(toolName) {
-                    // The live screen of a mouse-era tool. It is NOT written into the history: the
-                    // picture changes on every call, and a mutating block inside the history would
-                    // rewrite the whole cached prefix each step. The orchestrator carries it beside
-                    // the history and appends it past the cache breakpoint — see ScreenFrame.
-                    latestScreenFrame = withImages.multimodalParts
-                } else {
-                    var parts: [AIMultimodalPart] = [.text(Self.imageIntro(toolName: toolName))]
-                    parts.append(contentsOf: withImages.multimodalParts)
-                    sessionHistory.append(AIMessage(role: "user", multimodalParts: parts))
-                }
+                var parts: [AIMultimodalPart] = [.text(Self.imageIntro(toolName: toolName))]
+                parts.append(contentsOf: withImages.multimodalParts)
+                sessionHistory.append(AIMessage(role: "user", multimodalParts: parts))
                 continue
             }
 
@@ -117,8 +107,7 @@ extension AIOrchestrator {
 
     // MARK: - Helpers
 
-    /// Pictures of a document sit in the history next to the text that returned them. (The live
-    /// screen is not history — ScreenFrame explains why.)
+    /// Pictures of a document or a window sit in the history next to the text that returned them.
     static func imageIntro(toolName: String) -> String {
         // A screen picture is not a document image and has no [image N] markers to match.
         if toolName.hasPrefix("computer_") { return "Picture returned by `\(toolName)`:" }

@@ -16,9 +16,6 @@
 // Every step keeps tool_call / tool result pairing intact: a provider rejects an orphaned result
 // exactly as readily as an oversized body, and that failure is harder to explain to the model.
 //
-// Not done here, on purpose: the live ScreenFrame tail of mouse-era tools. It is one picture and
-// is not part of the history this file shrinks.
-//
 // The shrinking is applied to the history the orchestrator is about to send AND keeps it, so the
 // next step of the same turn does not pay for the same refusal again.
 

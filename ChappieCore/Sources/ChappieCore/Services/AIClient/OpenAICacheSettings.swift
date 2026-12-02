@@ -55,13 +55,12 @@ struct OpenAICacheSettings: Equatable, Sendable {
 
 enum OpenAICacheBreakpoints {
 
-    /// Puts the breakpoint on the last block of the last message that is not the screen frame.
+    /// Puts the breakpoint on the last block of the last message that can carry one.
     ///
-    /// Everything after it — the frame — stays outside the cached prefix. A message that cannot carry
-    /// a block (no content, or a picture-only turn) is skipped: the breakpoint then lands one message
-    /// earlier, which is a shorter prefix but never a wrong one.
+    /// A message that cannot carry a block (no content, or a picture-only turn) is skipped: the
+    /// breakpoint then lands one message earlier, which is a shorter prefix but never a wrong one.
     static func marking(_ history: [AIMessage]) -> [AIMessage] {
-        guard let index = history.lastIndex(where: { $0.role != ScreenFrame.role && canCarryBreakpoint($0) }) else {
+        guard let index = history.lastIndex(where: { canCarryBreakpoint($0) }) else {
             return history
         }
         var result = history

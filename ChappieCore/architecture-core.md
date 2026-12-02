@@ -108,7 +108,6 @@ ChappieCore/
         │   ├── ImageDownscaler.swift   # THE one place an image becomes a request part: long side ≤ 2000 px, JPEG, EXIF + alpha handled, on-disk cache of the downscaled copy
         │   ├── ImageValve.swift        # Emergency valve: past 40 images per request the OLDEST become a text note (normally inactive)
         │   ├── ToolImageResult.swift   # Marker form of "document text + its pictures" (read_document / fetch_attachment of Office files)
-        │   ├── ScreenFrame.swift       # The live screen of a computer-use turn: carried BESIDE the history, appended as the last message so a cache breakpoint never covers it
         │   └── OfficeMediaIntake.swift # App side of the helper's extracted pictures: validate folder + files, downscale, delete the folder
         ├── CommandSafety/
         │   ├── CommandSafety.swift     # Safety NET against catastrophic command mistakes (rm -r on /, ~, system dirs; mkfs; dd/redirect to disks; shutdown/reboot by name; download | shell; fork bomb)
@@ -542,11 +541,9 @@ with `created` of 234-558. `session_id` measured on and off over five steps: no 
 **RULE: a cache is a prefix, so the history is append-only.** Anything mutable must sit *after* the last
 breakpoint. Violating this is silent and expensive: measured on RouterAI, replacing the computer-use screenshot
 in place inside the history gave `read: 8953 (15%)` and `created: 50727` on every step — the whole prefix after
-the change is written again. The live screen is therefore not history at all: `computer_*` tool results stay
-text-only, the picture is carried beside the history (`ScreenFrame`) and appended as the LAST message, marked
-`isScreenFrame`, so `applyingCacheBreakpoints` puts the breakpoint on the last *prefix* block before it. On the
-OpenAI route the same message is the last user turn and is skipped the same way: the explicit breakpoint goes on
-the block before it, never on the frame itself. Never "clean up" past messages to save space — one edit costs
+the change is written again. That came from the mouse-era live screen, which was replaced in place; it is gone
+(step 8 of the computer-use redesign). Window pictures are now appended once and never edited, so the breakpoint
+simply goes on the last block of the last message on both routes. Never "clean up" past messages to save space — one edit costs
 more than the bytes it removes.
 
 **The window keeps an allowance, or the cache is worthless.** A cache read needs a prefix byte-identical

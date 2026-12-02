@@ -22,7 +22,6 @@ extension ToolPolicy {
         // The AX-only tools lead: they are what the model should reach for first. Each new one is
         // listed here only when it is classified in the policy table, or the completeness test fails.
         "computer_screen", "computer_window", "computer_screen_act", "computer_window_act",
-        "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll", "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action",
         // Arbitrary commands — promoted to front to survive provider tool-list truncation
         "run_terminal", "run_ssh",
         // Orientation and memory

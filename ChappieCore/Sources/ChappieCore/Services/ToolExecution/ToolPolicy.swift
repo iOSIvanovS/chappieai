@@ -69,7 +69,7 @@ public enum ToolCapability: Sendable {
     case alwaysOn
     /// run_terminal / run_ssh: thread-level switch, no project.
     case terminal
-    /// computer_screenshot / computer_click / computer_scroll / computer_type: thread-level switch, no project.
+    /// computer_screen / computer_window and their _act pairs: thread-level switch, no project.
     case computerUse
     /// Never allowed, whatever the settings (git_diff).
     case forbidden
@@ -115,9 +115,7 @@ public enum ToolPolicy {
         ])
         add(.terminal, ["run_terminal", "run_ssh"])
         add(.computerUse, [
-            "computer_screen", "computer_window", "computer_screen_act", "computer_window_act",
-            "computer_screenshot", "computer_move_to", "computer_move_by", "computer_click", "computer_scroll",
-            "computer_type", "computer_zoom", "computer_elements", "computer_target_ax_action"
+            "computer_screen", "computer_window", "computer_screen_act", "computer_window_act"
         ])
         add(.forbidden, ["git_diff"])
         add(.fileRead, [

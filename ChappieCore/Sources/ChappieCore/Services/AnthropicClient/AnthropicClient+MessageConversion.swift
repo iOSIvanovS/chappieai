@@ -54,16 +54,6 @@ extension AnthropicClient {
                     result.append(AnthropicMessage(role: "assistant", content: .text(msg.contentString ?? "")))
                 }
 
-            case ScreenFrame.role:
-                // The live screen, sent last and marked, so applyingCacheBreakpoints can keep it
-                // out of the cached prefix. Merged into the preceding user turn like any other.
-                let blocks = (msg.multimodalParts ?? []).compactMap(block(from:)).map { block in
-                    var marked = block
-                    marked.isScreenFrame = true
-                    return marked
-                }
-                result.append(AnthropicMessage(role: "user", content: .blocks(blocks)))
-
             default:
                 switch msg.content {
                 case .multimodal(let parts):
@@ -125,8 +115,6 @@ extension AnthropicClient {
     /// WHY THESE TWO PLACES: a breakpoint marks "everything up to here is cacheable". The system
     /// prompt never changes, and history grows by appending, so the tail of this request becomes a
     /// prefix of the next one — each request reads the previous prefix and writes only the delta.
-    /// The one exception is the live screen frame, which is deliberately left after the breakpoint
-    /// (see ScreenFrame): it is the only part of the request that changes on every computer step.
     ///
     /// WHY NOT A TOP-LEVEL cache_control: measured on RouterAI's native endpoint over five growing
     /// requests, top-level wrote the full prefix every time and read nothing back
@@ -144,13 +132,9 @@ extension AnthropicClient {
             ])
 
         case .blocks(let blocks):
-            // The breakpoint goes on the last block that belongs to the PREFIX. The live screen
-            // frame sits at the very end of every computer-use request and changes on each step,
-            // so a breakpoint after it would put it inside the cache and force a rewrite of the
-            // whole prefix every time. Everything after the breakpoint is simply not cached.
-            guard let index = blocks.lastIndex(where: { !$0.isScreenFrame }) else { return messages }
+            guard !blocks.isEmpty else { return messages }
             var marked = blocks
-            marked[index].cacheControl = Self.cacheControl
+            marked[marked.count - 1].cacheControl = Self.cacheControl
             last.content = .blocks(marked)
 
         case .toolResult(var result):

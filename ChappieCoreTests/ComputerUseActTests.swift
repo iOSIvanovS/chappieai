@@ -332,7 +332,6 @@ struct ActRoutingTests {
     func registered() {
         for name in ["computer_screen_act", "computer_window_act"] {
             #expect(ToolExecutionService.textAndImageTools.contains(name))
-            #expect(!ToolExecutionService.screenFrameTools.contains(name))
             #expect(ToolPolicy.dangerOrder.contains(name))
         }
     }

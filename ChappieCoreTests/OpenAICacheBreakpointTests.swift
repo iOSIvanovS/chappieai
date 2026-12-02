@@ -9,10 +9,6 @@ struct OpenAICacheBreakpointTests {
         AIClient(baseURL: "https://example.com/v1/chat/completions", apiKey: "k", modelName: "m", supportsCaching: true)
     }
 
-    private func frame() -> AIMessage {
-        ScreenFrame.message(parts: [.imageURL("data:image/jpeg;base64,AAAA")])
-    }
-
     private func marked(_ message: AIMessage) -> Bool {
         guard case .blocks(let blocks)? = message.content else { return false }
         return blocks.contains { $0.cache_control != nil }
@@ -26,14 +22,12 @@ struct OpenAICacheBreakpointTests {
         ]
     }
 
-    @Test("breakpoint lands on the last message before the frame, never on the frame")
-    func breakpointBeforeFrame() {
-        let result = OpenAICacheBreakpoints.marking(history() + [frame()])
-        #expect(result.count == 4)
+    @Test("breakpoint lands on the last message that can carry one")
+    func breakpointOnLastMessage() {
+        let result = OpenAICacheBreakpoints.marking(history())
+        #expect(result.count == 3)
         #expect(marked(result[2]))
         #expect(!marked(result[0]) && !marked(result[1]))
-        #expect(result[3].role == ScreenFrame.role)
-        #expect(!marked(result[3]))
     }
 
     @Test("text is kept intact inside the block")
@@ -54,18 +48,17 @@ struct OpenAICacheBreakpointTests {
     @Test("empty history is returned unchanged")
     func emptyHistory() {
         #expect(OpenAICacheBreakpoints.marking([]).isEmpty)
-        #expect(OpenAICacheBreakpoints.marking([frame()]).count == 1)
+
     }
 
     @Test("explicit mode marks the system prompt and one history message, nothing else")
     func explicitModeBuild() {
         let settings = OpenAICacheSettings(placement: .explicit, sendSessionID: false)
-        let messages = client().buildMessages(systemPrompt: "sys", chatHistory: history() + [frame()], cacheSettings: settings)
-        #expect(messages.count == 5)
+        let messages = client().buildMessages(systemPrompt: "sys", chatHistory: history(), cacheSettings: settings)
+        #expect(messages.count == 4)
         #expect(marked(messages[0]))
         #expect(messages.filter(marked).count == 2)
-        #expect(messages.last?.role == "user")
-        #expect(!marked(messages.last!))
+        #expect(marked(messages.last!))
     }
 
     @Test("topLevel mode leaves the messages plain")

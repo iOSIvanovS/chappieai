@@ -23,7 +23,7 @@ extension AIClient {
     /// Builds the final message array for the provider.
     ///
     /// Caching routes: placement comes from OpenAICacheSettings (default `explicit`: breakpoints on the
-    /// system prompt and on the last message before the screen frame). The parameter default below is
+    /// system prompt and on the last message that can carry one). The parameter default below is
     /// the plain layout, used by the connection check where caching is irrelevant.
     /// Strict providers (supportsCaching=false): all messages normalized to plain strings.
     func buildMessages(
@@ -41,11 +41,7 @@ extension AIClient {
 
         var messages: [AIMessage] = [systemMessage]
 
-        // The live screen frame travels under its own role. It is the last user turn here, and in
-        // explicit mode the breakpoint is placed BEFORE it, so the picture that vanishes on the
-        // next step is never part of a written cache entry.
-        let marked = explicit ? OpenAICacheBreakpoints.marking(chatHistory) : chatHistory
-        let history = marked.map(asUserTurnIfScreenFrame)
+        let history = explicit ? OpenAICacheBreakpoints.marking(chatHistory) : chatHistory
 
         if supportsCaching {
             messages.append(contentsOf: history)
@@ -55,15 +51,6 @@ extension AIClient {
 
         print("[AIClient] Request: 1 system + \(chatHistory.count) msgs → \(endpointURL.host ?? "") / \(modelName)")
         return messages
-    }
-
-    /// ScreenFrame.role is an internal marker, not a wire role: OpenAI-compatible APIs know
-    /// system/user/assistant/tool only and would reject anything else.
-    private func asUserTurnIfScreenFrame(_ message: AIMessage) -> AIMessage {
-        guard message.role == ScreenFrame.role else { return message }
-        var copy = message
-        copy.role = "user"
-        return copy
     }
 
     /// Normalizes a message for strict OpenAI-compatible providers (Groq, Ollama, etc.).
