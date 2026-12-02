@@ -163,3 +163,39 @@ struct ComputerUseWindowBranchTests {
         #expect(ToolExecutionService.branchRoot(for: wide).map { CFEqual($0, wide) } == true)
     }
 }
+
+@Suite("computer_window parent argument")
+struct ComputerUseParentArgumentTests {
+
+    @Test("a handle is accepted in the form the directory prints it")
+    func printsAsCopied() {
+        #expect(ToolExecutionService.parentArgument("e108") == .branch(108))
+    }
+
+    @Test("upper case and a bare number are accepted too")
+    func otherSpellings() {
+        #expect(ToolExecutionService.parentArgument("E108") == .branch(108))
+        #expect(ToolExecutionService.parentArgument("108") == .branch(108))
+        #expect(ToolExecutionService.parentArgument(" 108 ") == .branch(108))
+    }
+
+    @Test("no parent means the whole tree, and 0 is the documented way to say it")
+    func noBranch() {
+        #expect(ToolExecutionService.parentArgument(nil) == ToolExecutionService.ParentArgument.none)
+        #expect(ToolExecutionService.parentArgument("") == ToolExecutionService.ParentArgument.none)
+        #expect(ToolExecutionService.parentArgument("   ") == ToolExecutionService.ParentArgument.none)
+        #expect(ToolExecutionService.parentArgument("0") == ToolExecutionService.ParentArgument.none)
+        #expect(ToolExecutionService.parentArgument("e0") == ToolExecutionService.ParentArgument.none)
+    }
+
+    @Test("text that is not a handle is refused, not read as 'no parent'")
+    func refusesNonsense() {
+        // Seen live 2026-12-02: parent "e108" was dropped by a lenient decode and the call silently
+        // answered for the FRONTMOST window instead of the one asked for.
+        #expect(ToolExecutionService.parentArgument("nav") == .invalid("nav"))
+        #expect(ToolExecutionService.parentArgument("e") == .invalid("e"))
+        #expect(ToolExecutionService.parentArgument("-5") == .invalid("-5"))
+        #expect(ToolExecutionService.parentArgument("169.5") == .invalid("169.5"))
+        #expect(ToolExecutionService.parentArgument("e1x") == .invalid("e1x"))
+    }
+}

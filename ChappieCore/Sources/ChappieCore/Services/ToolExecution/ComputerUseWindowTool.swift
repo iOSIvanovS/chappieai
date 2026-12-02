@@ -53,16 +53,27 @@ extension ToolExecutionService {
         struct Args: Decodable {
             var window: FlexInt?
             var app: String?
-            var parent: FlexInt?
+            // Read as text, not as FlexInt: the directory prints "e108" and that is the form the
+            // model copies. A strict number here would throw, and a failed decode drops EVERY
+            // argument — including `window` — so the call would silently answer for the frontmost
+            // window instead of the one asked for (measured 2026-12-02).
+            var parent: FlexString?
             var filter: String?
             var limit: FlexInt?
         }
         let args = (try? JSONDecoder().decode(Args.self, from: argsData)) ?? Args()
+
+        // An unparsable parent is refused, never ignored: falling back to the whole tree would
+        // answer a question nobody asked, and the answer would look plausible.
+        let parentArgument = Self.parentArgument(args.parent?.value)
+        if case .invalid(let raw) = parentArgument {
+            return "❌ computer_window: parent \"\(raw)\" is not a handle. Pass a handle as the "
+                + "directory prints it, e.g. parent: e108 or parent: 108."
+        }
         return await windowLook(
             windowID: args.window.map { CGWindowID($0.value) },
             app: args.app,
-            // parent: 0 is documented as "the whole tree", so it means no branch.
-            parent: args.parent.flatMap { $0.value == 0 ? nil : $0.value },
+            parent: parentArgument.handle,
             filter: args.filter,
             limit: max(20, args.limit?.value ?? 200),
             verdict: nil,
@@ -255,6 +266,34 @@ extension ToolExecutionService {
         }
         return .walked(skeleton(root: axWindows[index], scope: .window(window.id),
                                 clip: window.frame, display: display, limits: limits))
+    }
+
+    /// What the `parent` argument asked for.
+    ///
+    /// The distinction matters twice over: a handle printed as "e108" must resolve (the model copies
+    /// what it read), and text that is not a handle must be refused rather than read as "no parent",
+    /// which would quietly answer for the whole window.
+    enum ParentArgument: Equatable {
+        case none
+        case branch(Int)
+        case invalid(String)
+
+        var handle: Int? {
+            if case .branch(let number) = self { return number }
+            return nil
+        }
+    }
+
+    /// Parses `parent` as the model writes it: "e108", "E108", "108", 108, or absent. 0 means the
+    /// whole tree, which is the same as absent.
+    static func parentArgument(_ raw: String?) -> ParentArgument {
+        guard let raw, !raw.trimmingCharacters(in: .whitespaces).isEmpty else { return .none }
+        // The number parser rejects 0 (handles start at 1), so the "whole tree" spelling is caught
+        // here, before it could be reported as nonsense.
+        if raw.trimmingCharacters(in: .whitespaces).lowercased() == "e0" { return .none }
+        if Int(raw.trimmingCharacters(in: .whitespaces)) == 0 { return .none }
+        guard let number = HandleParser.number(raw) else { return .invalid(raw) }
+        return .branch(number)
     }
 
     /// Which AX window is the captured one, by title. Pure, so the rule is testable without windows.

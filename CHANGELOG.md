@@ -20,28 +20,28 @@ The agent can now work with the screen the way a person does. It is optional,
 switched on per thread in the thread settings, and off by default. macOS asks
 for the Accessibility and Screen Recording permissions the first time.
 
-- `computer_screenshot` shows a whole monitor together with the real cursor.
-- `computer_move_to` and `computer_move_by` move the cursor, `computer_click`
-  clicks where it is. Positions are fractions of the monitor, so they do not
-  depend on the screen size, the Retina factor or how a provider rescales an image.
-- `computer_zoom` shows a small area at native resolution to aim at tiny targets.
-- `computer_scroll` and `computer_type` scroll and enter text; the clipboard is
-  saved and restored around a paste.
-- `computer_elements` lists the controls of the app under the cursor through the
-  macOS accessibility tree: name, role, position, available actions, and whether
-  a folder is expanded or collapsed. Only what is really on screen is listed.
-- `computer_target_ax_action` acts on a control by its name (`twist:ViewModels`)
-  instead of by coordinates, and reports whether its state actually changed.
-  A menu is no longer reported as a failure, and a click that changes nothing
-  visible is no longer answered with "click again".
-- A screen frame is attached to the end of the request and kept out of the
-  cached prefix; frames of earlier steps are dropped from the history.
+- `computer_screen` shows one monitor, the number of monitors, every running app
+  with its window count, and a directory of the Dock and of the menu bar of an app.
+  Every control is addressed by a handle such as `e17`; no coordinates are used.
+- `computer_window` looks inside one window, even a covered one: a picture plus a
+  directory of its contents with name, role, state and available actions. `parent`,
+  `filter` and `limit` read one branch or a narrow slice of a large tree.
+- `computer_screen_act` and `computer_window_act` act on a handle (press, menu,
+  set, type, reveal, and so on), wait, and answer with a fresh view. The verdict
+  says whether the element's own state really changed. Controls whose app does not
+  report an enabled flag are marked `enabled?` instead of being claimed enabled,
+  and a picture identical to the previous one is not sent again.
+- Handles keep their number while the element exists, also when the tree around
+  it is rebuilt. An unparsable `parent` is refused instead of reading another window.
+- The mouse-era tools (screenshot, move, click, zoom, scroll, elements and the
+  coordinate-based actions) are removed. The cache breakpoint now sits on the
+  last block of the request, so window pictures are cached with their text.
 
 ### Prompt caching
 
 - Claude models reached through an OpenAI-compatible gateway now get explicit
-  cache breakpoints on the system prompt and on the last message before the
-  screen frame. Measured on one gateway: the cached part grows with the
+  cache breakpoints on the system prompt and on the last block of the last
+  message. Measured on one gateway: the cached part grows with the
   conversation and a step writes a few hundred tokens instead of several
   thousand. An optional `session_id` is available as a switch and changed nothing
   in the same test.

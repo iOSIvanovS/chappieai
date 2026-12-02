@@ -228,7 +228,7 @@ private final class SkeletonBuilder {
 
         let name = label(of: element)
         let printed = structural || !name.isEmpty
-            || AXElementInfo.targetRoles.contains(role) || role == "AXDisclosureTriangle"
+            || AXControlRoles.targets.contains(role) || role == "AXDisclosureTriangle"
 
         var nodeHandle: Int?
         if printed {

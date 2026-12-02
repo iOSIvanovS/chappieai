@@ -188,14 +188,3 @@ struct ComputerUseScreenToolTests {
         #expect(ToolExecutionService.pixelSizeText(of: prepared.data) == "40×30")
     }
 }
-
-@Suite("AX walk and the own process")
-struct AXOwnProcessTests {
-
-    @Test("the own tree is walked with a short deadline, another app's with a long one")
-    func deadlines() {
-        #expect(ToolExecutionService.walkSeconds(isOwnProcess: true) <= 5,
-                "the own walk blocks the main thread: seconds, not the three minutes another app gets")
-        #expect(ToolExecutionService.walkSeconds(isOwnProcess: false) == 180)
-    }
-}

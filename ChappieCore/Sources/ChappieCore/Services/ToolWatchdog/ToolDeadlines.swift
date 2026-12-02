@@ -50,8 +50,6 @@ public enum ToolDeadlines {
             return min(terminalCeiling, max(terminalBase, requested + terminalGrace))
         case "curl_scenario_run":
             return scenarioRun
-        case "computer_elements", "computer_target_ax_action":
-            return axWalk
         // The AX-only tools walk a tree or capture a screen: same ceiling, same reason.
         case "computer_screen", "computer_window", "computer_screen_act", "computer_window_act":
             return axWalk

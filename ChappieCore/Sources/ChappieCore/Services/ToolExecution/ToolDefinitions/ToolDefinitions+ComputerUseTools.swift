@@ -74,8 +74,8 @@ extension ToolExecutionService {
                         description: "An app name or bundle id, e.g. \"Xcode\" or com.apple.dt.Xcode. Its front window is used."
                     ),
                     "parent": AIToolProperty(
-                        type: "integer",
-                        description: "Handle of an element to print as a branch: the element and everything under it. Use it when the default depth cuts a subtree off."
+                        type: "string",
+                        description: "Handle of an element to print as a branch: the element and everything under it, written as the directory prints it (e.g. \"e108\"; a bare \"108\" works too). Use it when the default depth cuts a subtree off."
                     ),
                     "filter": AIToolProperty(
                         type: "string",

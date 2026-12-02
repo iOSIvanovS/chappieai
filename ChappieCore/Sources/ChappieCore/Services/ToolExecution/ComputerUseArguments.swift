@@ -85,17 +85,3 @@ struct FlexHandle: Decodable {
             .init(codingPath: decoder.codingPath, debugDescription: "Expected a handle such as e17"))
     }
 }
-
-/// Arguments of computer_screenshot.
-struct ComputerScreenshotArguments: Decodable {
-    /// Older name of `monitor`, still accepted as a fallback.
-    var screen_index: FlexInt?
-    var monitor: FlexInt?
-
-    /// A malformed payload still yields a plain overview rather than an error: the model can always
-    /// look at the screen, it just does not get the options it garbled.
-    static func parse(_ data: Data) -> ComputerScreenshotArguments {
-        (try? JSONDecoder().decode(ComputerScreenshotArguments.self, from: data))
-            ?? ComputerScreenshotArguments()
-    }
-}
